@@ -36,11 +36,14 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   - Ojo: CLAP **1.2** quitó `set_sample_rate`/`set_block_size`/`get_descriptor`
     y renombró `push→try_push`, `attach_to_window→set_parent`. Cambiar sr =
     re-activar. Errores ya pagados, no volver a tropezar.
-- [ ] **m3 UI GTK3** — ventana maximizada, pestañas EQ/Dinámica/THD, gráfico
-  Cairo (grid log-Hz/dB), panel plugin incrustado (adaptado a get_size,
-  scroll), barra de controles en español, selector sr (44.1/48/88.2/96/192,
-  hot-swap vía re-activate), LR/MS. Verificación: GUI del 1073 interactiva
-  dentro de plugdoc; knob→gráfico <100 ms.
+- [x] **m3 UI GTK3** — 24-nov verificado: ventana maximizada, pestañas
+  EQ/Dinámica/THD conmutando grids (log-Hz/dB y tiempo/amplitud), panel
+  derecho con la GUI del 1073 incrustada e INTERACTIVA (rueda sobre knob rojo
+  → gira el puntero). Boot limpio sin Gtk-CRITICAL (guards en callbacks).
+  Ojo: el scrolled del panel necesita min-content-width+size_request
+  explícitos o el gráfico hexpand se lo come (tira de 40 px, error pagado).
+  Ojo: popups de combos no salen en screencast (XWayland override-redirect).
+  Pendiente de ver con motor: hot-swap sample rate (handler ya escrito).
 - [ ] **m4 motor medición** — hilo offline ultra (throttle suave), doble buffer
   a UI 30-60 fps, codificación M/S.
 - [ ] **m5 EQ** — impulso→FFT (16k/32k/64k, amplitud+fase) + barrido por pasos
