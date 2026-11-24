@@ -82,6 +82,33 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   motor (S=0, M=L). Verificación: THD+N(S)=0,000 % con L/R idénticos.
   Registrar mediciones: Print de GNOME (o portal `apolo-*` de Apolo); no hace
   falta código propio.
+- [x] **m8.5 pulido UI + barrido reescrito** — 24-nov (sesión 4, a petición del
+  usuario tras probar la v1):
+  - EQ por defecto **20 Hz–20 kHz y +20/-20 dB**, con la línea de 0 dB centrada;
+  - THD conserva su propio rango (+10/-90 dB) con zoom independiente.
+  - **Zoom** en EQ y THD: `ctrl`+rueda (centrado en el cursor), click+arrastrar ↘
+    = zoom al rectángulo, click+arrastrar ↖ = restablecer defecto. Vista de
+    grados: solo se zoomea X y la escala de grados (-180..+180) va a la derecha.
+  - **Barrido reescrito**: puntos COHERENTES en bin exacto (`f = k·sr/N`, N=16384,
+    sin ventana), 2 ventanas de régimen + 1 capturada, y **fase** a partir de
+    `H = Xout/Xin` (`Xin = -j·amp·N/2`). Verificado headless a -20 dB: barrido y
+    impulso dan **+3,45 dB** con fases idénticas (+4,4° a 50 Hz, +0,2° a 1 kHz).
+  - **Cero parpadeo**: la curva va pre-dimensionada con NaN y cada punto se
+    pinta encima de la anterior; las pasadas sucesivas repintan sin borrar.
+  - Botones EQ/Dinámica/THD, LR/M/S e impulso/barrido en **grupos radio**
+    (`gtk_toggle_button_set_mode(FALSE)`): la opción activa queda siempre marcada.
+  - Marcas de armónicos: **verticales cortas arriba** (12 px) con H2..H6, ya no
+    cruzan el gráfico. Controles de EQ se atenúan fuera del modo EQ. Spin nuevo
+    "nivel de prueba dB" (impulso y barrido). Etiquetas con chip de fondo.
+  Errores pagados: (a) el barrido viejo usaba Hann de 4096 con senoidal NO
+  coherente (picaba el máximo en ±3 bins) y, en AGF, `frames` salía MENOR que la
+  ventana → la captura conservaba datos de la frecuencia anterior (de ahí el
+  "desastre"); (b) `xs.push_back` + curva que se vaciaba al reiniciar la pasada
+  = parpadeo; (c) toggle-button suelto se desmarca a la 2ª pulsación (hay que
+  usar radio + set_mode FALSE); (d) inyectar ratón con **XTest/libXtst** lanza el
+  diálogo GNOME «Escritorio remoto — ¿Permitir interacción?» (el drag por esa
+  vía no se puede probar sin compartir el escritorio): probar el drag con el
+  usuario o con la herramienta CU normal.
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 

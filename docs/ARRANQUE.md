@@ -24,8 +24,22 @@ Input Gain -20..60 etc.), sanity `+2.9 dB`, `salida finita: sí`, `RESULTADO: OK
 PLUGDOC_MEASURE=thd ./build/plugdoc-cli <plugin> --param 0=40   # THD/THD+N
 PLUGDOC_MEASURE=dyn PLUGDOC_PRE_DB=-60 ./build/plugdoc-cli <plugin>  # 3 tramos
 PLUGDOC_MEASURE=eq  PLUGDOC_HF=16 ./build/plugdoc-cli <plugin>       # impulso
+PLUGDOC_MEASURE=sweep PLUGDOC_SWEEP_STEPS=160 ./build/plugdoc-cli <plugin>  # barrido
 PLUGDOC_MS=1 …                                                       # forzar M/S
+PLUGDOC_IMP_DB=-20 …                                                 # nivel de prueba (impulso y barrido)
 ```
+
+**Paridad impulso vs barrido** (comprobación de que el barrido mola bien):
+
+```bash
+env PLUGDOC_MEASURE=eq     PLUGDOC_IMP_DB=-20 ./build/plugdoc-cli <clap>
+env PLUGDOC_MEASURE=sweep  PLUGDOC_IMP_DB=-20 PLUGDOC_SWEEP_STEPS=160 ./build/plugdoc-cli <clap>
+```
+
+Espera (neve1073, sin EC): las dos planas en **+3,45 dB** y las mismas fases
+(+4,4° a 50 Hz, +2,2° a 100 Hz, +0,2° a 1 kHz). A 0 dB difieren (~1,5 dB) porque
+el 1073 satura: el impulso transitorio se comprime menos que la senoidal
+estacionaria — es real, no un error de medida.
 
 ## Arranque fase 2 (m9: VST3 / LV2 / extras)
 
@@ -65,9 +79,21 @@ salida saturada pero finita y por debajo del pico de entrada sin HPF.
 ./build/plugdoc ~/Apolo/plugin/neve1073-clap/build/neve1073.clap
 ```
 
-Espera: ventana maximizada, pestañas EQ/Dinámica/THD, gráfico con rejilla y
-la GUI del 1073 a la derecha, interactiva. Si la GUI del plugin no aparece:
-comprobar que `GDK_BACKEND` no forcejea (el código fuerza x11) y mirar stderr.
+Espera: ventana maximizada, botones EQ/Dinámica/THD (grupo exclusivo: la
+pestaña activa queda siempre marcada), LR/M/S y impulso/barrido igual, gráfico
+con rejilla 20 Hz–20 kHz y +20/-20 dB (0 dB centrado) y la GUI del 1073 a la
+derecha, interactiva. Si la GUI del plugin no aparece: comprobar que
+`GDK_BACKEND` no forcejea (el código fuerza x11) y mirar stderr.
+
+**Zoom en EQ y THD**: `ctrl`+rueda (acerca/aleja sobre el cursor), click+arrastrar
+↘ para zoom al rectángulo seleccionado, click+arrastrar ↖ para volver a los
+límites por defecto. En la vista `grados` solo se zoomea el eje X (la escala de
+grados va fija a la derecha, -180°..+180°).
+
+**Barrido**: se dibuja punto a punto encima de la curva anterior (no borra el
+gráfico → sin parpadeo); al terminar la pasada vuelve a empezar pintando
+encima. Los popups de combos no salen en screencast (XWayland
+override-redirect): navegar con flechas+Enter.
 
 ## Notas
 

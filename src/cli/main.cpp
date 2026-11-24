@@ -101,17 +101,45 @@ int main(int argc, char **argv) {
       printf("\n[THD] %s\n", c.info.c_str());
       for (size_t i = 0; i < c.marks.size(); ++i)
         printf("  marca %s @ %.0f Hz\n", c.markLabels[i].c_str(), c.marks[i]);
-    } else if (meas == "eq") {
+    } else if (meas == "eq" || meas == "sweep") {
       double hf = getenv("PLUGDOC_HF") ? atof(getenv("PLUGDOC_HF")) : 0.0;
       if (hf != 0.0) p.queueParam(1, hf);  // HF shelf 10 kHz
-      e.setMode(MeasMode::EqImpulse);
+      bool sw = (meas == "sweep");
+      if (getenv("PLUGDOC_MS")) e.setMs(true);
+      if (const char *v = getenv("PLUGDOC_IMP_DB")) e.setImpulseDb(atof(v));
+      int steps = getenv("PLUGDOC_SWEEP_STEPS") ? atoi(getenv("PLUGDOC_SWEEP_STEPS")) : 160;
+      e.setSweepSteps(steps);
+      e.setSweepPaceMs(0);            // headless: sin pausa, lo más rápido
+      e.setMode(sw ? MeasMode::EqSweep : MeasMode::EqImpulse);
       e.setRunning(true);
       Curves c;
-      for (int i = 0; i < 100; ++i) { c = e.snapshot(); if (c.serial && c.mode == MeasMode::EqImpulse) break; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
-      printf("\n[EQ] modo impulso, %u bins\n", c.n);
-      for (double f : {50.0, 100.0, 1000.0, 5000.0, 10000.0, 15000.0, 20000.0}) {
-        uint32_t k = (uint32_t)(f * (c.n - 1) * 2 / sr);
-        if (k < c.a.size()) printf("  %6.0f Hz: %+.2f dB\n", f, c.a[k]);
+      // el barrido necesita completar la pasada (o al menos llenar puntos)
+      int want = sw ? 400 : 100;
+      for (int i = 0; i < want; ++i) {
+        c = e.snapshot();
+        if (c.serial && c.mode == (sw ? MeasMode::EqSweep : MeasMode::EqImpulse) &&
+            (!sw || c.progress >= 1.0)) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      }
+      e.setRunning(false);
+      int finite = 0;
+      for (float v : c.a) if (std::isfinite(v)) ++finite;
+      printf("\n[EQ %s] %u/%u puntos validos (progress=%.2f)\n",
+             sw ? "barrido" : "impulso", finite, c.n, c.progress);
+      if (sw) {
+        // tabla por frecuencia + desviación frente a la respuesta en impulso
+        for (double f : {20.0, 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0, 15000.0, 20000.0}) {
+          size_t best = 0; double bd = 1e30;
+          for (size_t k = 0; k < c.x.size(); ++k)
+            if (std::isfinite(c.a[k]) && std::fabs(c.x[k] - f) < bd) { bd = std::fabs(c.x[k] - f); best = k; }
+          if (best < c.a.size() && std::isfinite(c.a[best]))
+            printf("  %6.0f Hz (medido %7.1f): %+.2f dB  fase %+.1f°\n", f, c.x[best], c.a[best], c.pha[best]);
+        }
+      } else {
+        for (double f : {50.0, 100.0, 1000.0, 5000.0, 10000.0, 15000.0, 20000.0}) {
+          uint32_t k = (uint32_t)(f * (c.n - 1) * 2 / sr);
+          if (k < c.a.size()) printf("  %6.0f Hz: %+.2f dB  fase %+.1f°\n", f, c.a[k], c.pha[k]);
+        }
       }
     } else if (meas == "dyn") {
       double db[3] = {0.0, 0.0, -20.0}, du[3] = {0.0, 1.0, 4.0};

@@ -2,8 +2,9 @@
 // plugdoc — Copyright (C) 2026 Dani
 
 // plugdoc — motor de medición en hilo (offline, más rápido que real)
-// v1: EQ por impulso (transferencia H(f)=FFT(out)/FFT(impulso)) y EQ por
-// barrido por pasos (amplitud del fundamental). THD/Din: m6/m7.
+// EQ por impulso (H(f)=FFT(out)/FFT(impulso)) y EQ por barrido por puntos
+// coherentes (f exacta en bin de la ventana → módulo y fase sin ventana).
+// THD y Dinámica: m6/m7.
 #pragma once
 #include <atomic>
 #include <cstdint>
@@ -52,6 +53,7 @@ public:
   // 3 segmentos (pre opcional: dur[0]<=0 lo desactiva; fuerte=dur[1]; debil=dur[2])
   void setDyn(double freqHz, const double segDb[3], const double segDurS[3]);
   void setSweepSteps(int steps);
+  void setSweepPaceMs(int ms);      // descanso por punto: hace el barrido visible
   void requestSampleRate(double sr);   // re-activación en el hilo del motor
 
   Curves snapshot();
@@ -80,6 +82,7 @@ private:
   int harmonics_ = 6;
   double dynFreq_ = 1000.0, dynSegDb_[3] = {0.0, 0.0, -20.0}, dynSegDur_[3] = {0.0, 1.0, 4.0};
   int sweepSteps_ = 120;
+  int sweepPaceMs_ = 40;
   bool srDirty_ = false;
   double reqSr_ = 48000.0;
 

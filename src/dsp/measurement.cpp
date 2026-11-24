@@ -45,7 +45,11 @@ void Engine::setDyn(double f, const double segDb[3], const double segDurS[3]) {
 }
 void Engine::setSweepSteps(int s) {
   std::lock_guard<std::mutex> g(mtx_);
-  sweepSteps_ = std::max(30, std::min(480, s));
+  sweepSteps_ = std::max(8, std::min(960, s));
+}
+void Engine::setSweepPaceMs(int ms) {
+  std::lock_guard<std::mutex> g(mtx_);
+  sweepPaceMs_ = std::max(0, std::min(500, ms));
 }
 void Engine::requestSampleRate(double sr) {
   std::lock_guard<std::mutex> g(mtx_);
@@ -167,100 +171,143 @@ void Engine::runEqImpulse() {
 }
 
 // ---------------------------------------------------------------------------
-// EQ por barrido por pasos: en cada frecuencia, 10 ciclos de senoidal; se
-// mide la amplitud del fundamental con ventana Hann sobre los últimos
-// samples (ganancia coherente de Hann = 0.5 → amplitud = 2|X[k]|/sum(w)).
+// EQ por barrido por puntos COHERENTES (como Plugin Doctor):
+//   - ventana fija N = 16384; la frecuencia de cada punto se AJUSTA al bin
+//     exacto más cercano (f = k·sr/N), así que la senoidal cae entera en la
+//     ventana: sin ventana ni fugas, módulo Y FASE exactos en ese bin.
+//   - H(f) = X_out[k] / X_in[k], con X_in[k] = -j·amp·N/2 (senoidal exacta),
+//     de ahí mag = 2|X_out|/(N·amp) y fase = arg(X_out) + 90°.
+//   - 2 ventanas de régimen (warm-up) + 1 capturada por punto.
+//   - La curva NO se borra entre pasadas: el vector va pre-dimensionado y se
+//     pinta punto a punto encima de la curva anterior (cero parpadeo).
 // ---------------------------------------------------------------------------
 void Engine::runEqSweep() {
   auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
-  const uint32_t win = 4096;
+  const uint32_t N = 16384;
   const uint32_t block = 256;
-  auto hann = makeHann(win);
-  double wsum = 0; for (float w : hann) wsum += w;
-  RealFft fftW(win);
-  std::vector<float> capL(win), capR(win);
+  const uint32_t warmWindows = 2;      // régimen del DSP antes de capturar
+  RealFft fft(N);
+  std::vector<float> inL(block), inR(block), capL(N), capR(N), workL(N), workR(N);
+  std::vector<float> oL(block), oR(block);
+  float *inC[2] = {inL.data(), inR.data()};
+  float *oC[2]  = {oL.data(), oR.data()};
+
+  std::vector<double> xs; std::vector<float> as, bs, pas, pbs;
+  int lastSteps = -1; double lastSr = 0;
 
   while (running_ && !quit_) {
-    double f1, f2; bool log; double amp; bool ms; double sr; int steps;
+    if (!stillMine(MeasMode::EqSweep)) break;
+    double f1, f2, amp, sr; bool log, ms; int steps, pace;
     {
       std::lock_guard<std::mutex> g(mtx_);
       f1 = sweepF1_; f2 = sweepF2_; log = sweepLog_;
-      amp = db2lin(impulseDb_); ms = ms_; sr = plugin_.sampleRate();
-      steps = sweepSteps_;
+      amp = db2lin(impulseDb_); ms = ms_;
+      steps = sweepSteps_; pace = sweepPaceMs_;
+      sr = plugin_.sampleRate();
     }
-    f1 = std::max(f1, 10.0);
-    f2 = std::min(f2, sr / 2.0 * 0.98);
+    f1 = std::max(f1, sr / N);                 // un bin como mínimo
+    f2 = std::min(f2, sr / 2.0 * 0.99);
+    if (f2 <= f1) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }
 
-    std::vector<double> xs; std::vector<float> as, bs;
+    bool stereo = plugin_.channelsOut() > 1;
+    // pre-dimensionar la curva (NaN = punto aún sin medir) — solo al cambiar
+    // de configuración, para no borrar lo ya dibujado
+    if (steps != lastSteps || sr != lastSr) {
+      lastSteps = steps; lastSr = sr;
+      xs.assign(steps, std::nan("")); as.assign(steps, std::nan(""));
+      bs.assign(steps, std::nan("")); pas.assign(steps, std::nan(""));
+      pbs.assign(steps, std::nan(""));
+      std::lock_guard<std::mutex> g(mtx_);
+      cur_.mode = MeasMode::EqSweep; cur_.n = (uint32_t)steps;
+      cur_.x = xs; cur_.a = as; cur_.b = bs; cur_.pha = pas; cur_.phb = pbs;
+      cur_.viewPhase = viewPhase_;
+      cur_.progress = 0.0;
+      cur_.info = "barrido coherente: punto a punto";
+      cur_.marks.clear(); cur_.markLabels.clear();
+      cur_.serial = ++serial_;
+    }
+
     for (int i = 0; i < steps && running_ && !quit_; ++i) {
       {
         std::lock_guard<std::mutex> g(mtx_);
-        if (mode_ != MeasMode::EqSweep) return;  // la UI cambió de modo: salir ya
+        if (mode_ != MeasMode::EqSweep) return;   // la UI cambió de modo
+        if (srDirty_) break;                      // cambia sr: reinicia el barrido
       }
-      double f = log ? f1 * std::pow(f2 / f1, double(i) / (steps - 1))
-                     : f1 + (f2 - f1) * double(i) / (steps - 1);
-      uint32_t periods = 10;
-      uint32_t frames = std::max<uint32_t>(block,
-          uint32_t(std::ceil(periods * sr / f / block) * block));
-      frames = std::min<uint32_t>(frames, 65536u);
-      // entrada: senoidal en L y R con fase continua desde 0
-      std::vector<float> bL(frames), bR(frames);
-      std::vector<float> oL(block), oR(block);
-      // (bL/bR se rellenan bloque a bloque en la posición 0: punteros fijos OK)
-      float *inC[2] = {bL.data(), bR.data()};
-      float *oC[2]  = {oL.data(), oR.data()};
+      double f = log ? f1 * std::pow(f2 / f1, double(i) / (steps > 1 ? steps - 1 : 1))
+                     : f1 + (f2 - f1) * double(i) / (steps > 1 ? steps - 1 : 1);
+      uint32_t k = (uint32_t)std::lround(f * N / sr);
+      if (k < 1) k = 1;
+      if (k > N / 2 - 1) k = N / 2 - 1;
+      double fe = double(k) * sr / N;             // frecuencia exacta del bin
+      double dph = 2 * M_PI * fe / sr;
 
+      // 2 ventanas de régimen (se descartan) + 1 capturada. La senoidal es
+      // exacta en bin, luego cualquier ventana de N es coherente.
       double ph = 0;
-      double dph = 2 * M_PI * f / sr;
-      for (uint32_t off = 0; off < frames; off += block) {
-        for (uint32_t j = 0; j < block; ++j) {
-          bL[j] = bR[j] = (float)(amp * std::sin(ph));
-          ph += dph;
-        }
-        plugin_.drainPluginEvents();
-        plugin_.process(inC, oC, block);
-        // descartar todo menos los últimos win samples
-        if (off + block > frames - win) {
-          uint32_t base = off;  // este bloque ocupa [off, off+block)
-          uint32_t from = (frames - win > base) ? frames - win - base : 0;
-          uint32_t dst = (frames - win > base) ? 0 : base - (frames - win);
-          uint32_t cnt = block - from;
-          if (dst + cnt > win) cnt = win - dst;
-          memcpy(capL.data() + dst, oL.data() + from, cnt * sizeof(float));
-          memcpy(capR.data() + dst, oR.data() + from, cnt * sizeof(float));
+      for (uint32_t w = 0; w < warmWindows + 1; ++w) {
+        for (uint32_t off = 0; off < N; off += block) {
+          if (!running_ || quit_) break;
+          for (uint32_t j = 0; j < block; ++j) {
+            float s = (float)(amp * std::sin(ph));
+            inL[j] = inR[j] = s;
+            ph += dph;
+            if (ph > 2 * M_PI) ph -= 2 * M_PI;
+          }
+          plugin_.drainPluginEvents();
+          std::fill(oL.begin(), oL.end(), 0.f);
+          std::fill(oR.begin(), oR.end(), 0.f);
+          plugin_.process(inC, oC, block);
+          if (w == warmWindows) {
+            memcpy(capL.data() + off, oL.data(), block * sizeof(float));
+            memcpy(capR.data() + off, oR.data(), block * sizeof(float));
+          }
         }
       }
-      // ventana + FFT por canal, combinando M/S si toca
-      std::vector<float> wM(win), wS(win);
-      bool stereo = plugin_.channelsOut() > 1;
-      for (uint32_t j = 0; j < win; ++j) {
-        float l = capL[j] * hann[j], r = capR[j] * hann[j];
-        if (ms && stereo)      { wM[j] = 0.5f * (l + r); wS[j] = 0.5f * (l - r); }
-        else if (ms)           { wM[j] = l;              wS[j] = 0.f; }
-        else                   { wM[j] = l;              wS[j] = stereo ? r : l; }
-      }
-      auto peakNear = [&](const std::complex<float> *X, double f0) {
-        uint32_t k0 = uint32_t(std::lround(f0 * win / sr));
-        uint32_t lo = k0 > 3 ? k0 - 3 : 0, hi = std::min<uint32_t>(fftW.bins() - 1, k0 + 3);
-        double best = 0;
-        for (uint32_t k = lo; k <= hi; ++k) best = std::max(best, (double)std::abs(X[k]));
-        return 2.0 * best / wsum;   // amplitud coherente (Hann coh. gain 0.5)
-      };
-      double aM = peakNear(fftW.forward(wM.data()), f);
-      double aS = peakNear(fftW.forward(wS.data()), f);
+      if (!running_ || quit_) break;
 
-      xs.push_back(f);
-      as.push_back((float)(20.0 * std::log10(aM > 1e-9 ? aM / amp : 1e-12)));
-      bs.push_back((float)(20.0 * std::log10(aS > 1e-9 ? aS / amp : 1e-12)));
+      // M (o L) en capL; S (o R) en workR — buffers de tamaño fijo, sin realloc
+      std::complex<double> XM, XS;
+      for (uint32_t j = 0; j < N; ++j) {
+        float l = capL[j], r = capR[j];
+        if (ms && stereo)      { workL[j] = 0.5f * (l + r); workR[j] = 0.5f * (l - r); }
+        else if (ms)           { workL[j] = l;              workR[j] = 0.f; }
+        else                   { workL[j] = l;              workR[j] = stereo ? r : l; }
+      }
+      const std::complex<float> *ZM = fft.forward(workL.data());
+      XM = std::complex<double>(ZM[k]);
+      const std::complex<float> *ZS = fft.forward(workR.data());
+      XS = std::complex<double>(ZS[k]);
+
+      // H = Xout / Xin con Xin = -j·amp·N/2 → 1/(-j) = j, luego
+      // H ∝ j·Xout = (-Im Xout) + j(Re Xout):  mag = 2|Xout|/(N·amp)
+      auto toDbPh = [&](std::complex<double> X, double &db, double &phdeg) {
+        double g = 2.0 * std::abs(X) / (N * (amp > 1e-12 ? amp : 1e-12));
+        db = 20.0 * std::log10(g > 1e-12 ? g : 1e-12);
+        std::complex<double> H(-X.imag(), X.real());
+        phdeg = 180.0 / M_PI * std::arg(H);
+      };
+      double dbM, phM, dbS, phS;
+      toDbPh(XM, dbM, phM); toDbPh(XS, dbS, phS);
+
+      xs[i] = fe; as[i] = (float)dbM; bs[i] = (float)dbS;
+      pas[i] = (float)phM; pbs[i] = (float)phS;
 
       std::lock_guard<std::mutex> g(mtx_);
       cur_.mode = MeasMode::EqSweep;
-      cur_.n = (uint32_t)xs.size();
+      cur_.n = (uint32_t)steps;
       cur_.x = xs; cur_.a = as; cur_.b = bs;
-      cur_.pha.clear(); cur_.phb.clear();
-      cur_.viewPhase = false;
+      cur_.pha = pas; cur_.phb = pbs;
+      cur_.viewPhase = viewPhase_;
       cur_.progress = double(i + 1) / steps;
+      cur_.marks.clear(); cur_.markLabels.clear();
       cur_.serial = ++serial_;
+
+      if (pace > 0) {
+        // pace troceado para responder rápido a stop/cambio de modo
+        for (int s = 0; s < pace / 10 && running_ && !quit_; ++s)
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(pace % 10));
+      }
     }
   }
 }
