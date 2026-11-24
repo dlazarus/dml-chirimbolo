@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// plugdoc — Copyright (C) 2026 Dani
+
 // plugdoc — verificación CLI del host CLAP (hito m2)
 //   plugdoc-cli <plugin.clap> [--sr 48000] [--list]
 #include "../host/clap_host.h"

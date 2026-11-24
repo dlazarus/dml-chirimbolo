@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// plugdoc — Copyright (C) 2026 Dani
+
 // plugdoc — host CLAP mínimo (carga, params, proceso, GUI x11)
 // Basado en clap 1.2.x. Sin dependencias de UI: utilizable desde CLI y GTK.
 #pragma once

@@ -34,6 +34,12 @@
   opcional, solo para detalles finos si hace falta.
 - **Licencia**: implementación independiente basada en la METODOLOGÍA pública
   del manual; cero código/datos de DDMF.
+- **Licencia del proyecto (24-nov, decisión del usuario)**: **GPL-3.0-or-later**
+  si se publica. `LICENSE` (texto GPLv3) en la raíz; cabeceras SPDX en todo
+  `src/`. Encajes: headers CLAP de third_party = MIT-permiso (compatible,
+  conservando su aviso); vst3sdk de Steinberg = GPLv3 → sin conflicto para
+  fase 2. (Nota: GPL3 es copyleft fuerte, no "permisiva" tipo MIT; es la
+  elección del autor y resuelve el SDK.)
 - **Registro multi-sesión**: docs/PLAN.md + ARRANQUE.md + HANDOFF.md +
   METODOLOGIA.md + DECISIONES.md; commit por hito y por cierre de sesión;
   convención en Apolo/.pi-agent/AGENTS.md (patrón copiado de rogue-re).

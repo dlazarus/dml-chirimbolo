@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// plugdoc — Copyright (C) 2026 Dani
+
 // plugdoc — UI GTK3 (backend X11) : hito m3
 // Ventana: pestañas EQ/Dinámica/THD + gráfico Cairo con rejilla + panel con
 // la GUI x11 del plugin CLAP incrustada.

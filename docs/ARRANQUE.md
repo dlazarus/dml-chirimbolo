@@ -27,6 +27,24 @@ PLUGDOC_MEASURE=eq  PLUGDOC_HF=16 ./build/plugdoc-cli <plugin>       # impulso
 PLUGDOC_MS=1 …                                                       # forzar M/S
 ```
 
+## Arranque fase 2 (m9: VST3 / LV2 / extras)
+
+1. Compilar y pasar la verificación CLI de arriba (CLAP no debe romperse).
+2. Backend VST3: descargar el vst3sdk de Steinberg a `third_party/vst3sdk`
+   (GPL3; licencia del proyecto ya decidida GPL3 → compatible). Incrustar GUI
+   VST3 en
+   X11: `IPlugView::attached(IPlatformUI*, const void* hwnd)` con el XID del
+   socket GTK (misma idea que CLAP `set_parent`); investigar
+   `kPlatformTypeX11EmbedWindowID`.
+3. Encaje: `ClapPlugin` está tras una interfaz mínima (load/activate/process/
+   params/GUI) → crear `PluginBackend` abstracto y montar `Vst3Plugin` junto a
+   él; el motor (`src/dsp/measurement.cpp`) no cambia.
+4. LV2 opcional: `lilv` ya instalado en el sistema.
+5. Extras pendientes: null-test A/B (comparar dos instancias del mismo plugin),
+   espectrograma 2D (aliasing), medida de CPU del process().
+6. Plugin de prueba VST3 sugerido: buscar uno con GUI x11 nativa Linux
+   (evitar los que solo traen GUI GTK propia que reparentea mal).
+
 ## Capturar una medición
 
 `Impr Pant` de GNOME (o `gnome-screenshot`); el portal de Apolo también vale.

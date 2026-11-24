@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// plugdoc — Copyright (C) 2026 Dani
+
 // plugdoc — envoltorio FFTW3f (real -> compleja)
 #pragma once
 #include <fftw3.h>

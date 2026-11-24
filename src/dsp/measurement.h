@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// plugdoc — Copyright (C) 2026 Dani
+
 // plugdoc — motor de medición en hilo (offline, más rápido que real)
 // v1: EQ por impulso (transferencia H(f)=FFT(out)/FFT(impulso)) y EQ por
 // barrido por pasos (amplitud del fundamental). THD/Din: m6/m7.
