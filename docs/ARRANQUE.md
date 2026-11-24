@@ -18,6 +18,19 @@ Genera `build/plugdoc-cli` (verificación del host) y, cuando exista la UI
 Espera: `Apolo 1073`, 1 in/1 out, `gui x11: sí`, 9 parámetros (tabla con
 Input Gain -20..60 etc.), sanity `+2.9 dB`, `salida finita: sí`, `RESULTADO: OK`.
 
+## Medidas headless (motor, sin GUI)
+
+```bash
+PLUGDOC_MEASURE=thd ./build/plugdoc-cli <plugin> --param 0=40   # THD/THD+N
+PLUGDOC_MEASURE=dyn PLUGDOC_PRE_DB=-60 ./build/plugdoc-cli <plugin>  # 3 tramos
+PLUGDOC_MEASURE=eq  PLUGDOC_HF=16 ./build/plugdoc-cli <plugin>       # impulso
+PLUGDOC_MS=1 …                                                       # forzar M/S
+```
+
+## Capturar una medición
+
+`Impr Pant` de GNOME (o `gnome-screenshot`); el portal de Apolo también vale.
+
 Con parámetros (prueba de eventos host→plugin y re-activación):
 
 ```bash

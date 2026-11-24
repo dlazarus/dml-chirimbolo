@@ -89,6 +89,7 @@ int main(int argc, char **argv) {
       double f = getenv("PLUGDOC_THD_F") ? atof(getenv("PLUGDOC_THD_F")) : 1000.0;
       double db = getenv("PLUGDOC_THD_DB") ? atof(getenv("PLUGDOC_THD_DB")) : 0.0;
       int nh = getenv("PLUGDOC_THD_NH") ? atoi(getenv("PLUGDOC_THD_NH")) : 6;
+      if (getenv("PLUGDOC_MS")) e.setMs(true);
       e.setMode(MeasMode::Thd);
       e.setThd(f, db, nh);
       e.setRunning(true);
@@ -110,7 +111,9 @@ int main(int argc, char **argv) {
         if (k < c.a.size()) printf("  %6.0f Hz: %+.2f dB\n", f, c.a[k]);
       }
     } else if (meas == "dyn") {
-      double db[2] = {0.0, -20.0}, du[2] = {1.0, 4.0};
+      double db[3] = {0.0, 0.0, -20.0}, du[3] = {0.0, 1.0, 4.0};
+      if (const char *p = getenv("PLUGDOC_PRE_DB")) { db[0] = atof(p); du[0] = 0.5; }
+      if (getenv("PLUGDOC_MS")) e.setMs(true);
       e.setMode(MeasMode::Dyn);
       e.setDyn(1000.0, db, du);
       e.setRunning(true);
@@ -118,7 +121,7 @@ int main(int argc, char **argv) {
       for (int i = 0; i < 100; ++i) { c = e.snapshot(); if (c.serial && c.mode == MeasMode::Dyn) break; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
       printf("\n[DYN] %s\n", c.info.c_str());
       // muestras de envolvente a tiempos clave (entrada vs salida)
-      for (double t : {0.5, 0.99, 1.05, 1.5, 3.0, 4.9}) {
+      for (double t : {0.2, 0.5, 0.75, 0.99, 1.05, 1.5, 3.0, 4.9}) {
         size_t i = (size_t)(t * 1000);
         if (i < c.a.size())
           printf("  t=%.2fs envIn=%.4f envOut=%.4f (%+.1f dB)\n", t, c.a[i], c.b[i],

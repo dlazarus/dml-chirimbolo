@@ -66,12 +66,22 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   colgando = segfault del plugin; (b) los bucles de modo no miraban `mode_`
   (solo el barrido) → la UI no podía cambiar de modo: añadido stillMine();
   (c) etiquetas de tiempo duplicadas en rejilla (mismo step que rejillas).
-- [ ] **m8 pulido v1** — pendiente: selector L/R→M/S en THD y Dyn (hoy THD
-  mide solo L; Dyn entrada mono), tramo inicial opcional en Dyn, quality/
-  velocidad de barrido (120 pasos ≈ 10 s), prueba de hot-swap sr desde la UI,
-  fase con plugin no lineal, capturas portal GNOME para registrar.
-  Hecho ya en el paso: modo-switch inmediato, etiquetas dinámicas, info sin
-  glifos raros, throttle suave (sleep 50 ms en reposo).
+- [x] **m8 pulido v1** — 24-nov: LR/MS real en los 3 modos (THD mide M y S y
+  muestra THD+N(S)=0,000 % en plugin simétrico ✓; Dyn usa Mid en M/S);
+  pre-tramo opcional en Dyn (dur=0 lo apaga; verificado headless
+  -60→0→-20 dB); lecturas ataque~/release~ en ms (estimador ±10 % de régimen;
+  bug pagado: división entera i/envRate daba n/d); combo "barrido"
+  rápido/normal/fino (48/120/288 pasos); hot-swap sr verificado en vivo
+  (48→96 kHz, rejilla y curvas OK); toggle fase verificado (curva de fase del
+  1073 con slope del HPF de servicio); botones de modo tipo radio (excluyentes,
+  GGroup no existe en este GTK → emulado); store/clear verificado (curva gris
+  discontinua).
+  **BUG GORDO pagado**: `channel_count` ≠ nº de puertos — el host pasaba 1 y
+  el plugin procesaba solo L (R=0 → M/S inventados). Ahora se lee el
+  channel_count del puerto principal (clap_host fetchCh); mono protegido en
+  motor (S=0, M=L). Verificación: THD+N(S)=0,000 % con L/R idénticos.
+  Registrar mediciones: Print de GNOME (o portal `apolo-*` de Apolo); no hace
+  falta código propio.
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 

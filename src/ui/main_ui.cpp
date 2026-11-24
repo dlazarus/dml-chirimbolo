@@ -46,6 +46,8 @@ struct AppState {
   GtkWidget *thdFreq = nullptr, *thdLvl = nullptr, *thdNh = nullptr;
   GtkWidget *dynFreq = nullptr, *dynDb1 = nullptr, *dynT1 = nullptr,
             *dynDb2 = nullptr, *dynT2 = nullptr;
+  GtkWidget *dynPreDb = nullptr, *dynPreT = nullptr;
+  GtkWidget *qualCombo = nullptr;
 };
 
 static AppState S;
@@ -199,6 +201,18 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
         cairo_line_to(cr, x, y);
       }
       cairo_stroke(cr);
+      // curva b (S en modo M/S; en LR es R y coincide → se omite si LR)
+      if (S.lr == false && c.b.size() == c.x.size()) {
+        cairo_set_line_width(cr, 1.2);
+        cairo_set_source_rgba(cr, 0.10, 0.60, 0.25, 0.9);
+        for (size_t i = 0; i < c.x.size(); ++i) {
+          if (c.x[i] < f0 || c.x[i] > f1) continue;
+          double x = xOf(c.x[i]), y = yOf(c.b[i]);
+          cairo_move_to(cr, x, yOf(dbBot));
+          cairo_line_to(cr, x, y);
+        }
+        cairo_stroke(cr);
+      }
       // marcas de armónicos
       cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
       cairo_set_font_size(cr, 11);
@@ -222,7 +236,7 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
       cairo_set_font_size(cr, 16);
       cairo_move_to(cr, 24, 30);
-      cairo_show_text(cr, "Pulsa ▶ marcha para medir THD");
+      cairo_show_text(cr, "Pulsa marcha para medir THD");
     }
     return FALSE;
   }
@@ -235,7 +249,7 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
     cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr, 16);
     cairo_move_to(cr, 24, 30);
-    cairo_show_text(cr, "Pulsa ▶ marcha para medir");
+    cairo_show_text(cr, "Pulsa marcha para medir");
     return FALSE;
   }
 
@@ -378,9 +392,11 @@ static void pushThd() {
 }
 static void pushDyn() {
   if (!S.eng || !S.dynFreq) return;
-  double db[2] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb1)),
+  double db[3] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynPreDb)),
+                  gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb1)),
                   gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb2))};
-  double du[2] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynT1)),
+  double du[3] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynPreT)),
+                  gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynT1)),
                   gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynT2))};
   S.eng->setDyn(gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynFreq)), db, du);
 }
@@ -416,6 +432,12 @@ static void buildParamRow(GtkWidget *box) {
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("frecuencia Hz:"), FALSE, FALSE, 2);
   S.dynFreq = makeSpin(20, 20000, 10, 1000);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynFreq, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("pre dB:"), FALSE, FALSE, 2);
+  S.dynPreDb = makeSpin(-100, 6, 1, -60);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynPreDb, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("pre s (0=off):"), FALSE, FALSE, 2);
+  S.dynPreT = makeSpin(0, 10, 0.1, 0.0);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynPreT, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("tramo fuerte dB:"), FALSE, FALSE, 2);
   S.dynDb1 = makeSpin(-60, 6, 1, 0);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynDb1, FALSE, FALSE, 2);
@@ -436,6 +458,13 @@ static void buildParamRow(GtkWidget *box) {
 static void onModeToggled(GtkToggleButton *b, gpointer data) {
   if (!S.graph) return;  // evitar disparos durante la construcción
   if (!gtk_toggle_button_get_active(b)) return;
+  // comportamiento radio: desactivar las otras dos (sin GGroup)
+  for (int i = 0; i < 3; ++i) {
+    Mode m = (Mode)i;
+    GtkWidget *other = S.modeBtn[m];
+    if (other && other != (GtkWidget*)b)
+      gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(other), FALSE);
+  }
   S.mode = (Mode)(gintptr)data;
   applyEngineMode();
   gtk_widget_queue_draw(S.graph);
@@ -480,6 +509,12 @@ static void onFftChanged(GtkComboBox *c, gpointer) {
   if (!S.eng) return;
   gchar *t = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(c));
   if (t) { S.eng->setFftSize((uint32_t)atoi(t)); g_free(t); }
+}
+
+static void onQualChanged(GtkComboBox *c, gpointer) {
+  if (!S.eng) return;
+  int i = gtk_combo_box_get_active(GTK_COMBO_BOX(c));
+  S.eng->setSweepSteps(i == 0 ? 48 : (i == 1 ? 120 : 288));
 }
 
 static void onSrcToggled(GtkToggleButton *b, gpointer) {
@@ -552,6 +587,16 @@ static void buildTopBar(GtkWidget *box) {
   S.phaseBtn = gtk_toggle_button_new_with_label("fase");
   g_signal_connect(S.phaseBtn, "toggled", G_CALLBACK(onPhaseToggled), nullptr);
   gtk_box_pack_start(GTK_BOX(box), S.phaseBtn, FALSE, FALSE, 2);
+  // calidad de barrido
+  gtk_box_pack_start(GTK_BOX(box), gtk_label_new("barrido:"), FALSE, FALSE, 4);
+  S.qualCombo = gtk_combo_box_text_new();
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.qualCombo), "rapido");
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.qualCombo), "normal");
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.qualCombo), "fino");
+  gtk_combo_box_set_active(GTK_COMBO_BOX(S.qualCombo), 1);
+  g_signal_connect(S.qualCombo, "changed", G_CALLBACK(onQualChanged), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.qualCombo, FALSE, FALSE, 2);
+
   S.fftCombo = gtk_combo_box_text_new();
   const char *ffts[] = {"8192", "16384", "32768", "65536"};
   for (auto f : ffts) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.fftCombo), f);

@@ -46,7 +46,9 @@ public:
   void setViewPhase(bool on);
   void setMs(bool ms);
   void setThd(double freqHz, double levelDb, int harmonics);
-  void setDyn(double freqHz, const double segDb[2], const double segDurS[2]);
+  // 3 segmentos (pre opcional: dur[0]<=0 lo desactiva; fuerte=dur[1]; debil=dur[2])
+  void setDyn(double freqHz, const double segDb[3], const double segDurS[3]);
+  void setSweepSteps(int steps);
   void requestSampleRate(double sr);   // re-activación en el hilo del motor
 
   Curves snapshot();
@@ -73,7 +75,8 @@ private:
   bool ms_ = false;
   double thdFreq_ = 1000.0, thdDb_ = 0.0;
   int harmonics_ = 6;
-  double dynFreq_ = 1000.0, dynSegDb_[2] = {0.0, -20.0}, dynSegDur_[2] = {1.0, 4.0};
+  double dynFreq_ = 1000.0, dynSegDb_[3] = {0.0, 0.0, -20.0}, dynSegDur_[3] = {0.0, 1.0, 4.0};
+  int sweepSteps_ = 120;
   bool srDirty_ = false;
   double reqSr_ = 48000.0;
 

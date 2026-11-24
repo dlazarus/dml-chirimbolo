@@ -66,10 +66,12 @@ public:
 
   uint32_t audioInputs() const  { return inPorts_; }
   uint32_t audioOutputs() const { return outPorts_; }
+  uint32_t channelsIn() const   { return inCh_; }
+  uint32_t channelsOut() const  { return outCh_; }
   uint32_t latency() const;
 
-  // Procesa un bloque. in/out son punteros a canales (inChannels.size() canales
-  // de entrada, outChannels.size() de salida). Aplica antes los param values
+  // Procesa un bloque. in/out son punteros a canales (el host usa inCh_/outCh_;
+  // el llamador debe dar al menos esos punteros). Aplica antes los param values
   // encolados. frames debe estar en [minFrames,maxFrames] de activateAt.
   void process(float *const *inCh, float *const *outCh, uint32_t frames);
 
@@ -124,6 +126,7 @@ private:
   std::string                  pluginId_, name_, vendor_;
 
   uint32_t inPorts_ = 0, outPorts_ = 0;
+  uint32_t inCh_ = 2, outCh_ = 2;  // canales del puerto PRINCIPAL
   bool     active_ = false, processing_ = false, guiCreated_ = false;
   double   sampleRate_ = 48000.0;
   uint32_t minFrames_ = 16, maxFrames_ = 4096;

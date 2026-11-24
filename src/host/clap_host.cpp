@@ -97,6 +97,21 @@ bool ClapPlugin::load(const std::string &path, std::string &err) {
   } else {
     inPorts_ = outPorts_ = 1;  // asunción razonable si no anuncia puertos
   }
+  // (error pagado 24-nov: channel_count ≠ nº de puertos; el 1073 tiene 1
+  //  puerto con 2 canales — si pasamos 1 el plugin procesa solo L y R=0)
+  auto fetchCh = [&](bool input, uint32_t cnt) -> uint32_t {
+    if (!ports_ || cnt == 0) return 2;
+    clap_audio_port_info pi{};
+    for (uint32_t i = 0; i < cnt; ++i)
+      if (ports_->get(plugin_, i, input, &pi) && (pi.flags & CLAP_AUDIO_PORT_IS_MAIN))
+        return pi.channel_count ? pi.channel_count : 1;
+    if (ports_->get(plugin_, 0, input, &pi) && pi.channel_count) return pi.channel_count;
+    return 2;
+  };
+  inCh_  = fetchCh(true, inPorts_);
+  outCh_ = fetchCh(false, outPorts_);
+  if (inCh_ > 8) inCh_ = 8;
+  if (outCh_ > 8) outCh_ = 8;
   refreshParams();
   path_ = path;
   return true;
@@ -189,14 +204,14 @@ void ClapPlugin::process(float *const *inCh, float *const *outCh, uint32_t frame
   pr.audio_outputs = nullptr;
   clap_audio_buffer_t inB{}, outB{};
   if (inCh && inPorts_ > 0) {
-    inB.channel_count = inPorts_;
+    inB.channel_count = inCh_;
     inB.data32 = (float **)inCh;
     inB.data64 = nullptr;
     pr.audio_inputs = &inB;
     pr.audio_inputs_count = 1;
   }
   if (outCh && outPorts_ > 0) {
-    outB.channel_count = outPorts_;
+    outB.channel_count = outCh_;
     outB.data32 = (float **)outCh;
     outB.data64 = nullptr;
     pr.audio_outputs = &outB;
