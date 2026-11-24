@@ -95,8 +95,11 @@ static void clampView(View &v) {
 // ---------------------------------------------------------------------------
 // rejilla y ejes
 // ---------------------------------------------------------------------------
+// paso "bonito" para la rejilla de dB: solo valores ENTEROS (con pasos
+// fraccionarios, p. ej. 2.5, las etiquetas rotuladas con %.0f salían
+// inconsistentes: +10, +8, +5, +2, 0...)
 static double niceStep(double target) {
-  const double cands[] = {0.5, 1, 2, 2.5, 5, 10, 12, 20, 25, 30, 50, 100, 200, 500, 1000};
+  const double cands[] = {1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000};
   double best = cands[0];
   for (double c : cands) if (c <= target * 1.6) best = c;
   return best;
@@ -439,7 +442,8 @@ static void drawZoomHint(cairo_t *cr, int w, int h) {
   cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
   cairo_set_font_size(cr, 10);
   cairo_set_source_rgba(cr, 0.45, 0.45, 0.45, 0.9);
-  const char *hint = "ctrl+rueda = zoom · arrastrar ↘ = acercar · ↖ = restablecer";
+  // ojo: los glifos ↘/↖ salen como «tofu» con Sans+cairo en este sistema; mejor texto
+  const char *hint = "ctrl+rueda = zoom · arrastrar abajo-dcha = acercar · arriba-izq = restablecer";
   cairo_text_extents_t te; cairo_text_extents(cr, hint, &te);
   cairo_move_to(cr, w - te.x_advance - 8, 16);
   cairo_show_text(cr, hint);
