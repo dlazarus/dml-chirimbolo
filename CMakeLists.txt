@@ -29,6 +29,7 @@ if(PkgConfig_FOUND)
   if(GTK3_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/main_ui.cpp)
     add_executable(plugdoc
       src/ui/main_ui.cpp
+      src/dsp/measurement.cpp
     )
     target_include_directories(plugdoc PRIVATE ${GTK3_INCLUDE_DIRS} ${FFTW3_INCLUDE_DIRS})
     target_link_libraries(plugdoc PRIVATE plugdoc_core ${GTK3_LIBRARIES} ${FFTW3_LIBRARIES} X11 cairo m pthread)

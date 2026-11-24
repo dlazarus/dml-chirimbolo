@@ -9,8 +9,10 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <memory>
 
 #include "host/clap_host.h"
+#include "dsp/measurement.h"
 
 using namespace plugdoc;
 
@@ -32,6 +34,13 @@ struct AppState {
   double sampleRate = 48000.0;
   bool guiEmbedded = false;
   uint32_t guiW = 0, guiH = 0;
+  // motor (m4/m5)
+  Engine *eng = nullptr;
+  Curves cur;                      // último snapshot del motor
+  std::unique_ptr<Curves> stored;  // curva store (comparación)
+  bool srcSweep = false;           // EQ: impulso (false) / barrido (true)
+  GtkWidget *runBtn = nullptr, *fftCombo = nullptr, *srcBtn = nullptr,
+            *phaseBtn = nullptr;
 };
 
 static AppState S;
@@ -129,15 +138,78 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   cairo_set_source_rgb(cr, 0.96, 0.96, 0.94);
   cairo_paint(cr);
 
-  if (S.mode == MODE_DYN) drawGridDyn(cr, w, h);
-  else drawGridEq(cr, w, h, S.sampleRate / 2.0);
+  if (S.mode == MODE_DYN) {
+    drawGridDyn(cr, w, h);
+    cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(cr, 16);
+    cairo_move_to(cr, 24, 30);
+    cairo_show_text(cr, "Dinámica: pendiente (hito m7)");
+    return FALSE;
+  }
 
-  // placeholder del motor (llega en m4)
-  cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
-  cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-  cairo_set_font_size(cr, 16);
-  cairo_move_to(cr, 24, 30);
-  cairo_show_text(cr, "Motor de medición: pendiente (hito m4)");
+  drawGridEq(cr, w, h, S.sampleRate / 2.0);
+
+  const Curves &c = S.cur;
+  if (c.n == 0 || (c.mode != MeasMode::EqImpulse && c.mode != MeasMode::EqSweep)) {
+    cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(cr, 16);
+    cairo_move_to(cr, 24, 30);
+    cairo_show_text(cr, "Pulsa ▶ marcha para medir");
+    return FALSE;
+  }
+
+  const double f0 = 10.0, f1 = S.sampleRate / 2.0;
+  const double dbTop = 24.0, dbBot = -72.0;
+  auto xOf = [&](double f) { return (std::log10(f) - std::log10(f0)) / (std::log10(f1) - std::log10(f0)) * (w - 1); };
+  auto yOf = [&](double v) {
+    if (c.viewPhase) return (180.0 - v) / 360.0 * (h - 1) + 0.5;
+    return (dbTop - v) / (dbTop - dbBot) * (h - 1) + 0.5;
+  };
+
+  auto plot = [&](const std::vector<double> &xs, const std::vector<float> &ys, double r, double g, double b, bool dashed) {
+    if (ys.empty()) return;
+    cairo_set_line_width(cr, 1.6);
+    cairo_set_source_rgba(cr, r, g, b, 0.95);
+    if (dashed) { double pat[2] = {6, 4}; cairo_set_dash(cr, pat, 2, 0); }
+    else cairo_set_dash(cr, nullptr, 0, 0);
+    bool started = false;
+    for (size_t i = 0; i < xs.size(); ++i) {
+      if (!std::isfinite(ys[i])) continue;
+      double x = xOf(xs[i]);
+      if (x < 0) continue;
+      double y = yOf(ys[i]);
+      if (!started) { cairo_move_to(cr, x, y); started = true; }
+      else cairo_line_to(cr, x, y);
+    }
+    cairo_stroke(cr);
+  };
+
+  // curvas store (comparación) primero, tenues
+  if (S.stored && S.stored->n) {
+    plot(S.stored->x, S.stored->viewPhase ? S.stored->pha : S.stored->a, 0.5, 0.5, 0.5, true);
+    plot(S.stored->x, S.stored->viewPhase ? S.stored->phb : S.stored->b, 0.7, 0.6, 0.4, true);
+  }
+  bool ph = c.viewPhase;
+  plot(c.x, ph ? c.pha : c.a, 0.10, 0.35, 0.85, false);   // L o M: azul
+  plot(c.x, ph ? c.phb : c.b, 0.10, 0.60, 0.25, false);   // R o S: verde
+
+  // leyenda + progreso
+  cairo_set_source_rgb(cr, 0.25, 0.25, 0.25);
+  cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+  cairo_set_font_size(cr, 12);
+  char buf[64];
+  snprintf(buf, sizeof buf, "%s · %s · %s",
+           c.mode == MeasMode::EqSweep ? "barrido" : "impulso",
+           S.lr ? "L/R" : "M/S", ph ? "fase" : "dB");
+  cairo_move_to(cr, 24, 28);
+  cairo_show_text(cr, buf);
+  if (c.mode == MeasMode::EqSweep && c.progress < 1.0) {
+    snprintf(buf, sizeof buf, "barriendo… %3.0f%%", 100.0 * c.progress);
+    cairo_move_to(cr, w - 140, 28);
+    cairo_show_text(cr, buf);
+  }
   return FALSE;
 }
 
@@ -205,10 +277,22 @@ static gboolean doEmbedIdle(gpointer) {
 // ---------------------------------------------------------------------------
 // barra superior
 // ---------------------------------------------------------------------------
+static void applyEngineMode() {
+  if (!S.eng) return;
+  MeasMode m;
+  switch (S.mode) {
+    case MODE_EQ:  m = S.srcSweep ? MeasMode::EqSweep : MeasMode::EqImpulse; break;
+    case MODE_DYN: m = MeasMode::Dyn; break;
+    default:       m = MeasMode::Thd; break;
+  }
+  S.eng->setMode(m);
+}
+
 static void onModeToggled(GtkToggleButton *b, gpointer data) {
   if (!S.graph) return;  // evitar disparos durante la construcción
   if (!gtk_toggle_button_get_active(b)) return;
   S.mode = (Mode)(gintptr)data;
+  applyEngineMode();
   gtk_widget_queue_draw(S.graph);
 }
 
@@ -223,6 +307,7 @@ static void onLrToggled(GtkToggleButton *b, gpointer) {
   if (!S.statusBar) return;  // evitar disparos durante la construcción
   S.lr = gtk_toggle_button_get_active(b);
   gtk_button_set_label(GTK_BUTTON(b), S.lr ? "LR" : "M/S");
+  if (S.eng) S.eng->setMs(!S.lr);
   gtk_widget_queue_draw(S.graph);
 }
 
@@ -231,13 +316,57 @@ static void onSrChanged(GtkComboBox *c, gpointer) {
   gchar *t = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(c));
   if (t) {
     S.sampleRate = atof(t);
-    S.plugin.activateAt(S.sampleRate, 16, 2048);
-    S.plugin.start();
+    if (S.eng) S.eng->requestSampleRate(S.sampleRate);  // re-activa el hilo del motor
     char msg[128]; snprintf(msg, sizeof msg, "sample rate: %s Hz", t);
     gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
     gtk_widget_queue_draw(S.graph);
     g_free(t);
   }
+}
+
+static void onRunToggled(GtkToggleButton *b, gpointer) {
+  if (!S.eng) return;
+  bool on = gtk_toggle_button_get_active(b);
+  S.eng->setRunning(on);
+  gtk_button_set_label(GTK_BUTTON(b), on ? "⏸ alto" : "▶ marcha");
+}
+
+static void onFftChanged(GtkComboBox *c, gpointer) {
+  if (!S.eng) return;
+  gchar *t = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(c));
+  if (t) { S.eng->setFftSize((uint32_t)atoi(t)); g_free(t); }
+}
+
+static void onSrcToggled(GtkToggleButton *b, gpointer) {
+  S.srcSweep = gtk_toggle_button_get_active(b);
+  gtk_button_set_label(GTK_BUTTON(b), S.srcSweep ? "barrido" : "impulso");
+  applyEngineMode();
+}
+
+static void onPhaseToggled(GtkToggleButton *b, gpointer) {
+  if (S.eng) S.eng->setViewPhase(gtk_toggle_button_get_active(b));
+}
+
+static void onStoreClicked(GtkButton *, gpointer) {
+  if (!S.eng) return;
+  S.stored = std::make_unique<Curves>(S.eng->snapshot());
+  gtk_widget_queue_draw(S.graph);
+}
+
+static void onClearClicked(GtkButton *, gpointer) {
+  S.stored.reset();
+  gtk_widget_queue_draw(S.graph);
+}
+
+static gboolean tickPoll(gpointer) {
+  if (S.eng) {
+    Curves c = S.eng->snapshot();
+    if (c.serial != S.cur.serial) {
+      S.cur = std::move(c);
+      gtk_widget_queue_draw(S.graph);
+    }
+  }
+  return G_SOURCE_CONTINUE;
 }
 
 static void onWinRealize(GtkWidget *, gpointer) {
@@ -270,11 +399,30 @@ static void buildTopBar(GtkWidget *box) {
   gtk_box_pack_start(GTK_BOX(box), srCombo, FALSE, FALSE, 2);
 
   gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 6);
-  GtkWidget *runBtn = gtk_toggle_button_new_with_label("▶ marcha");
-  gtk_box_pack_start(GTK_BOX(box), runBtn, FALSE, FALSE, 2);
+
+  // EQ: fuente impulso/barrido + fase + tamaño FFT
+  S.srcBtn = gtk_toggle_button_new_with_label("impulso");
+  g_signal_connect(S.srcBtn, "toggled", G_CALLBACK(onSrcToggled), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.srcBtn, FALSE, FALSE, 2);
+  S.phaseBtn = gtk_toggle_button_new_with_label("fase");
+  g_signal_connect(S.phaseBtn, "toggled", G_CALLBACK(onPhaseToggled), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.phaseBtn, FALSE, FALSE, 2);
+  S.fftCombo = gtk_combo_box_text_new();
+  const char *ffts[] = {"8192", "16384", "32768", "65536"};
+  for (auto f : ffts) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.fftCombo), f);
+  gtk_combo_box_set_active(GTK_COMBO_BOX(S.fftCombo), 1);
+  g_signal_connect(S.fftCombo, "changed", G_CALLBACK(onFftChanged), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.fftCombo, FALSE, FALSE, 2);
+
+  gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 6);
+  S.runBtn = gtk_toggle_button_new_with_label("▶ marcha");
+  g_signal_connect(S.runBtn, "toggled", G_CALLBACK(onRunToggled), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.runBtn, FALSE, FALSE, 2);
   GtkWidget *storeBtn = gtk_button_new_with_label("store");
+  g_signal_connect(storeBtn, "clicked", G_CALLBACK(onStoreClicked), nullptr);
   gtk_box_pack_start(GTK_BOX(box), storeBtn, FALSE, FALSE, 2);
   GtkWidget *clearBtn = gtk_button_new_with_label("clear");
+  g_signal_connect(clearBtn, "clicked", G_CALLBACK(onClearClicked), nullptr);
   gtk_box_pack_start(GTK_BOX(box), clearBtn, FALSE, FALSE, 2);
 }
 
@@ -296,6 +444,9 @@ int main(int argc, char **argv) {
     return 1;
   }
   S.plugin.start();
+  S.eng = new Engine(S.plugin);
+  S.eng->start();
+  S.eng->setMode(MeasMode::EqImpulse);
 
   S.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(S.win), "plugdoc");
@@ -340,9 +491,11 @@ int main(int argc, char **argv) {
   // incrustar cuando el panel tenga su ventana (tras primer mapa)
   g_signal_connect(S.win, "realize", G_CALLBACK(onWinRealize), nullptr);
 
+  g_timeout_add(50, tickPoll, nullptr);
   gtk_widget_show_all(S.win);
   gtk_main();
 
+  if (S.eng) { S.eng->stop(); delete S.eng; S.eng = nullptr; }
   S.plugin.stop();
   S.plugin.deactivate();
   S.plugin.unload();

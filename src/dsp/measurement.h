@@ -1,0 +1,74 @@
+// plugdoc — motor de medición en hilo (offline, más rápido que real)
+// v1: EQ por impulso (transferencia H(f)=FFT(out)/FFT(impulso)) y EQ por
+// barrido por pasos (amplitud del fundamental). THD/Din: m6/m7.
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "host/clap_host.h"
+
+namespace plugdoc {
+
+enum class MeasMode { EqImpulse, EqSweep, Thd, Dyn };
+
+struct Curves {
+  MeasMode mode = MeasMode::EqImpulse;
+  uint32_t n = 0;
+  std::vector<double> x;     // Hz (EQ) o segundos (Dyn)
+  std::vector<float> a, b;   // canal L/M y R/S (o entrada/salida en Dyn)
+  std::vector<float> pha, phb;  // fase en grados (EQ impulso)
+  bool viewPhase = false;
+  double progress = 1.0;     // progreso de barrido 0..1
+  uint64_t serial = 0;       // cambia con cada snapshot
+};
+
+class Engine {
+public:
+  explicit Engine(ClapPlugin &p) : plugin_(p) {}
+  ~Engine() { stop(); }
+
+  void start();
+  void stop();
+
+  // API desde la UI (hilo principal); todo thread-safe
+  void setRunning(bool on);
+  bool running() const { return running_.load(); }
+  void setMode(MeasMode m);
+  void setFftSize(uint32_t n);
+  void setImpulseDb(double db);
+  void setSweepRange(double f1, double f2, bool log);
+  void setViewPhase(bool on);
+  void setMs(bool ms);
+  void requestSampleRate(double sr);   // re-activación en el hilo del motor
+
+  Curves snapshot();
+
+private:
+  void run();
+  void runEqImpulse();
+  void runEqSweep();
+
+  ClapPlugin &plugin_;
+  std::thread th_;
+  std::atomic<bool> quit_{false};
+  std::atomic<bool> running_{false};
+
+  std::mutex mtx_;
+  MeasMode mode_ = MeasMode::EqImpulse;
+  uint32_t fftSize_ = 16384;
+  double impulseDb_ = 0.0;
+  double sweepF1_ = 20.0, sweepF2_ = 20000.0;
+  bool sweepLog_ = true;
+  bool viewPhase_ = false;
+  bool ms_ = false;
+  bool srDirty_ = false;
+  double reqSr_ = 48000.0;
+
+  Curves cur_;
+  uint64_t serial_ = 0;
+};
+
+}  // namespace plugdoc
