@@ -86,9 +86,16 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   usuario tras probar la v1):
   - EQ por defecto **20 Hz–20 kHz y +20/-20 dB**, con la línea de 0 dB centrada;
   - THD conserva su propio rango (+10/-90 dB) con zoom independiente.
-  - **Zoom** en EQ y THD: `ctrl`+rueda (centrado en el cursor), click+arrastrar ↘
-    = zoom al rectángulo, click+arrastrar ↖ = restablecer defecto. Vista de
+  - **Zoom** en EQ y THD: `ctrl`+rueda **arriba acerca / abajo aleja** (centrado en
+    el cursor), click+arrastrar ↘ = zoom al rectángulo, click+arrastrar ↖ =
+    restablecer defecto. Los 4 caminos verificados con rueda y arrastre
+    inyectados (`apolo-mouse.py down/move/up` + `ydotool key 29:1`). Vista de
     grados: solo se zoomea X y la escala de grados (-180..+180) va a la derecha.
+    **Bug pagado** (lo reportó el usuario: «ambas direcciones alejan»): con
+    `GDK_SMOOTH_SCROLL_MASK` pedida, bajo Mutter/XWayland la rueda llega como
+    `GDK_SCROLL_SMOOTH` con `delta_y = 0` → el código caía siempre en «alejar».
+    Se pide solo `GDK_SCROLL_MASK` (UP/DOWN discretos) y el handler admite
+    también deltas suaves reales. Leyenda del gráfico ahora muestra el rango.
   - **Barrido reescrito**: puntos COHERENTES en bin exacto (`f = k·sr/N`, N=16384,
     sin ventana), 2 ventanas de régimen + 1 capturada, y **fase** a partir de
     `H = Xout/Xin` (`Xin = -j·amp·N/2`). Verificado headless a -20 dB: barrido y

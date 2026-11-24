@@ -85,10 +85,23 @@ con rejilla 20 Hz–20 kHz y +20/-20 dB (0 dB centrado) y la GUI del 1073 a la
 derecha, interactiva. Si la GUI del plugin no aparece: comprobar que
 `GDK_BACKEND` no forcejea (el código fuerza x11) y mirar stderr.
 
-**Zoom en EQ y THD**: `ctrl`+rueda (acerca/aleja sobre el cursor), click+arrastrar
-↘ para zoom al rectángulo seleccionado, click+arrastrar ↖ para volver a los
-límites por defecto. En la vista `grados` solo se zoomea el eje X (la escala de
-grados va fija a la derecha, -180°..+180°).
+**Zoom en EQ y THD** (verificado inyectando rueda y arrastre reales):
+`ctrl`+rueda **arriba ACERCA** (×0.8 por notch) y abajo aleja (×1.25), centrado
+en el cursor; click+arrastrar ↘ = zoom al rectángulo seleccionado,
+click+arrastrar ↖ = vuelve a los límites por defecto. En la vista `grados` solo
+se zoomea el eje X (la escala de grados va fija a la derecha, -180°..+180°). La
+leyenda del gráfico muestra el rango activo (`…–… Hz · +…/-… dB`).
+
+Error pagado: si el widget pide `GDK_SMOOTH_SCROLL_MASK`, bajo Mutter/XWayland la
+rueda llega como `GDK_SCROLL_SMOOTH` con `delta_y = 0` (sin signo) → el zoom no
+se enteraba o siempre alejaba. Se pide solo `GDK_SCROLL_MASK` para que GDK
+entregue UP/DOWN discretos (el handler admite además deltas suaves reales).
+
+Trazas: `PLUGDOC_DEBUG=1 ./build/plugdoc <clap>` imprime `[scroll]`, `[zoom]`,
+`[zoom-rect]`, `[motion]`. Para probar arrastre/rueda sin manos:
+`python3 ~/Apolo/.pi-agent/bin/apolo-mouse.py down X Y` / `move X Y` / `up`, y
+`scroll X Y DY` con `ydotool key 29:1` / `29:0` (Ctrl). **NO usar XTest/libXtst**:
+dispara el diálogo GNOME de «Escritorio remoto».
 
 **Barrido**: se dibuja punto a punto encima de la curva anterior (no borra el
 gráfico → sin parpadeo); al terminar la pasada vuelve a empezar pintando

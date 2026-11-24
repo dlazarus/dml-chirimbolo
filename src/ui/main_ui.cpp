@@ -404,9 +404,10 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
   cairo_set_font_size(cr, 12);
   char buf[96];
-  snprintf(buf, sizeof buf, "%s · %s · %s",
+  snprintf(buf, sizeof buf, "%s · %s · %s · %.5g–%.5g Hz · %+.0f/%+.0f dB",
            c.mode == MeasMode::EqSweep ? "barrido" : "impulso",
-           S.lr ? "L/R" : "M/S", ph ? "grados" : "dB");
+           S.lr ? "L/R" : "M/S", ph ? "grados" : "dB",
+           v.f1, v.f2, v.dbTop, v.dbBot);
   cairo_move_to(cr, 24, 28);
   cairo_show_text(cr, buf);
   if (c.mode == MeasMode::EqSweep && c.progress < 1.0) {
@@ -456,6 +457,10 @@ static gboolean onGraphDrawAll(GtkWidget *area, cairo_t *cr, gpointer d) {
 // eventos de zoom
 // ---------------------------------------------------------------------------
 static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
+  if (getenv("PLUGDOC_DEBUG"))
+    fprintf(stderr, "[scroll] dir=%d delta_y=%+g state=0x%x ctrl=%d\n",
+            (int)ev->direction, ev->delta_y, (unsigned)ev->state,
+            (ev->state & GDK_CONTROL_MASK) ? 1 : 0);
   if (S.mode == MODE_DYN) return FALSE;
   if (!(ev->state & GDK_CONTROL_MASK)) return FALSE;   // solo ctrl+rueda
   GtkAllocation al; gtk_widget_get_allocation(area, &al);
@@ -467,7 +472,18 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
   m.v1 = phase ? PHASE_TOP : v.dbTop;
   m.v2 = phase ? PHASE_BOT : v.dbBot;
 
-  double k = (ev->direction == GDK_SCROLL_UP) ? 0.8 : 1.25;
+  // Rueda: con GDK_SMOOTH_SCROLL_MASK la rueda del ratón llega como
+  // GDK_SCROLL_SMOOTH (direction != UP/DOWN) → hay que mirar delta_y.
+  // delta_y < 0 = rueda hacia arriba = ACERCAR. Sin esto, siempre alejaba.
+  double steps = 0;
+  if (ev->direction == GDK_SCROLL_UP)        steps = 1;
+  else if (ev->direction == GDK_SCROLL_DOWN) steps = -1;
+  else if (ev->direction == GDK_SCROLL_SMOOTH) steps = -ev->delta_y;
+  else if (ev->direction == GDK_SCROLL_LEFT) steps = 1;
+  else if (ev->direction == GDK_SCROLL_RIGHT) steps = -1;
+  if (steps == 0.0) return FALSE;
+  if (steps > 3) steps = 3; if (steps < -3) steps = -3;
+  double k = std::pow(0.8, steps);   // >1 acerca, <1 aleja
   // centro del zoom en el cursor (log en X)
   double fc = m.invF(ev->x), vc = m.invV(ev->y);
   double lf = std::log10(v.f1), l2 = std::log10(v.f2), lcf = std::log10(fc);
@@ -480,11 +496,17 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
     v.dbBot = vc + (v.dbBot - vc) * k;
   }
   clampView(v);
+  if (getenv("PLUGDOC_DEBUG"))
+    fprintf(stderr, "[zoom] dir=%d delta_y=%g steps=%+g -> f=[%.1f,%.1f] db=[%+.1f,%+.1f]\n",
+            (int)ev->direction, ev->delta_y, steps, v.f1, v.f2, v.dbTop, v.dbBot);
   gtk_widget_queue_draw(S.graph);
   return TRUE;
 }
 
 static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
+  if (getenv("PLUGDOC_DEBUG"))
+    fprintf(stderr, "[button] type=%d button=%d x=%.0f y=%.0f state=0x%x\n",
+            (int)ev->type, (int)ev->button, ev->x, ev->y, (unsigned)ev->state);
   if (S.mode == MODE_DYN) return FALSE;
   if (ev->type == GDK_BUTTON_PRESS && ev->button == 1) {
     S.dragging = true; S.dX0 = S.dX1 = ev->x; S.dY0 = S.dY1 = ev->y;
@@ -512,6 +534,9 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
       }
     }
     clampView(v);
+    if (getenv("PLUGDOC_DEBUG"))
+      fprintf(stderr, "[zoom-rect] dx=%+.0f dy=%+.0f -> f=[%.1f,%.1f] db=[%+.1f,%+.1f]\n",
+              dx, dy, v.f1, v.f2, v.dbTop, v.dbBot);
     gtk_widget_queue_draw(area);
     return TRUE;
   }
@@ -519,6 +544,12 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
 }
 
 static gboolean onGraphMotion(GtkWidget *area, GdkEventMotion *ev, gpointer) {
+  static double lastDbg = 0;
+  if (getenv("PLUGDOC_DEBUG") && ev->time - lastDbg > 300) {
+    lastDbg = ev->time;
+    fprintf(stderr, "[motion] x=%.0f y=%.0f state=0x%x dragging=%d\n",
+            ev->x, ev->y, (unsigned)ev->state, S.dragging ? 1 : 0);
+  }
   if (!S.dragging) return FALSE;
   S.dX1 = ev->x; S.dY1 = ev->y;
   gtk_widget_queue_draw(area);
@@ -911,9 +942,11 @@ int main(int argc, char **argv) {
   S.graph = gtk_drawing_area_new();
   gtk_widget_set_hexpand(S.graph, TRUE);
   gtk_widget_set_vexpand(S.graph, TRUE);
+  // OJO: NO pedir GDK_SMOOTH_SCROLL_MASK. Bajo Mutter/XWayland la rueda llega
+  // como GDK_SCROLL_SMOOTH con delta_y = 0 (sin información de signo) y el zoom
+  // no enterarse. Sin esa máscara GDK entrega UP/DOWN discretos (botones 4/5).
   gtk_widget_add_events(S.graph, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK |
-                                 GDK_POINTER_MOTION_MASK | GDK_SCROLL_MASK |
-                                 GDK_SMOOTH_SCROLL_MASK);
+                                 GDK_POINTER_MOTION_MASK | GDK_SCROLL_MASK);
   g_signal_connect(S.graph, "draw", G_CALLBACK(onGraphDrawAll), nullptr);
   g_signal_connect(S.graph, "scroll-event", G_CALLBACK(onGraphScroll), nullptr);
   g_signal_connect(S.graph, "button-press-event", G_CALLBACK(onGraphButton), nullptr);
