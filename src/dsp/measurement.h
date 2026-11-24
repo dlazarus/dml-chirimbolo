@@ -18,10 +18,13 @@ struct Curves {
   MeasMode mode = MeasMode::EqImpulse;
   uint32_t n = 0;
   std::vector<double> x;     // Hz (EQ) o segundos (Dyn)
-  std::vector<float> a, b;   // canal L/M y R/S (o entrada/salida en Dyn)
+  std::vector<float> a, b;   // canal L/M y R/S (o envolvente entrada/salida en Dyn)
   std::vector<float> pha, phb;  // fase en grados (EQ impulso)
   bool viewPhase = false;
   double progress = 1.0;     // progreso de barrido 0..1
+  std::string info;          // lecturas (THD=..%, THD+N=..) — modo THD
+  std::vector<double> marks; // frecuencias de armónicos (THD)
+  std::vector<std::string> markLabels; // "H2", "H3 alias"...
   uint64_t serial = 0;       // cambia con cada snapshot
 };
 
@@ -42,6 +45,8 @@ public:
   void setSweepRange(double f1, double f2, bool log);
   void setViewPhase(bool on);
   void setMs(bool ms);
+  void setThd(double freqHz, double levelDb, int harmonics);
+  void setDyn(double freqHz, const double segDb[2], const double segDurS[2]);
   void requestSampleRate(double sr);   // re-activación en el hilo del motor
 
   Curves snapshot();
@@ -50,6 +55,8 @@ private:
   void run();
   void runEqImpulse();
   void runEqSweep();
+  void runThd();
+  void runDyn();
 
   ClapPlugin &plugin_;
   std::thread th_;
@@ -64,6 +71,9 @@ private:
   bool sweepLog_ = true;
   bool viewPhase_ = false;
   bool ms_ = false;
+  double thdFreq_ = 1000.0, thdDb_ = 0.0;
+  int harmonics_ = 6;
+  double dynFreq_ = 1000.0, dynSegDb_[2] = {0.0, -20.0}, dynSegDur_[2] = {1.0, 4.0};
   bool srDirty_ = false;
   double reqSr_ = 48000.0;
 

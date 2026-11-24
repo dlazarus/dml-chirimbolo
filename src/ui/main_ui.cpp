@@ -41,6 +41,11 @@ struct AppState {
   bool srcSweep = false;           // EQ: impulso (false) / barrido (true)
   GtkWidget *runBtn = nullptr, *fftCombo = nullptr, *srcBtn = nullptr,
             *phaseBtn = nullptr;
+  // fila de parámetros por modo (THD / Dinámica)
+  GtkWidget *paramStack = nullptr;
+  GtkWidget *thdFreq = nullptr, *thdLvl = nullptr, *thdNh = nullptr;
+  GtkWidget *dynFreq = nullptr, *dynDb1 = nullptr, *dynT1 = nullptr,
+            *dynDb2 = nullptr, *dynT2 = nullptr;
 };
 
 static AppState S;
@@ -95,14 +100,14 @@ static void drawGridEq(cairo_t *cr, int w, int h, double nyq) {
   }
 }
 
-static void drawGridDyn(cairo_t *cr, int w, int h) {
-  // X: tiempo lineal 0..6 s; Y: amplitud -1..+1
-  const double tMax = 6.0;
+static void drawGridDyn(cairo_t *cr, int w, int h, double tMax) {
+  // X: tiempo lineal 0..tMax s; Y: amplitud -1..+1
   auto xOf = [&](double t) { return t / tMax * (w - 1) + 0.5; };
   auto yOf = [&](double a) { return (1.0 - a) / 2.0 * (h - 1) + 0.5; };
   cairo_set_line_width(cr, 1.0);
-  for (double t = 0; t <= tMax + 1e-9; t += 0.5) {
-    bool major = std::fmod(t, 1.0) < 1e-9;
+  double step = tMax > 12 ? 2.0 : (tMax > 6 ? 1.0 : 0.5);
+  for (double t = 0; t <= tMax + 1e-9; t += step / 2) {
+    bool major = std::fmod(t, step) < 1e-9;
     cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.85 : 0.30);
     cairo_move_to(cr, xOf(t), 0);
     cairo_line_to(cr, xOf(t), h);
@@ -119,7 +124,8 @@ static void drawGridDyn(cairo_t *cr, int w, int h) {
   cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
   cairo_set_font_size(cr, 11);
   char buf[32];
-  for (double t = 0; t <= tMax + 1e-9; t += 1.0) {
+  double lstep = tMax > 12 ? 2.0 : 1.0;   // etiquetas cada 1 s (no duplicar)
+  for (double t = 0; t <= tMax + 1e-9; t += lstep) {
     snprintf(buf, sizeof buf, "%.0f s", t);
     cairo_move_to(cr, xOf(t) + 3, h - 4);
     cairo_show_text(cr, buf);
@@ -139,12 +145,85 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   cairo_paint(cr);
 
   if (S.mode == MODE_DYN) {
-    drawGridDyn(cr, w, h);
-    cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
-    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
-    cairo_set_font_size(cr, 16);
-    cairo_move_to(cr, 24, 30);
-    cairo_show_text(cr, "Dinámica: pendiente (hito m7)");
+    double tMax = (S.cur.mode == MeasMode::Dyn && S.cur.n > 1) ? S.cur.x.back() + 0.2 : 6.0;
+    drawGridDyn(cr, w, h, tMax);
+    const Curves &c = S.cur;
+    if (c.mode == MeasMode::Dyn && c.n > 1) {
+      auto xOf = [&](double t) { return t / tMax * (w - 1); };
+      auto yOf = [&](double a) { return (1.0 - a) / 2.0 * (h - 1); };
+      auto plot = [&](const std::vector<float> &ys, double r, double g, double bl) {
+        cairo_set_line_width(cr, 1.5);
+        cairo_set_source_rgba(cr, r, g, bl, 0.95);
+        cairo_set_dash(cr, nullptr, 0, 0);
+        for (size_t i = 0; i < ys.size(); ++i) {
+          double x = xOf(c.x[i]), y = yOf(ys[i]);
+          if (i == 0) cairo_move_to(cr, x, y); else cairo_line_to(cr, x, y);
+        }
+        cairo_stroke(cr);
+      };
+      plot(c.a, 0.15, 0.55, 0.85);   // envolvente de ENTRADA: azul
+      plot(c.b, 0.80, 0.25, 0.10);   // envolvente de SALIDA: rojo
+      // marca del cambio de segmento
+      for (size_t i = 0; i < c.marks.size(); ++i) {
+        double x = xOf(c.marks[i]);
+        cairo_set_source_rgba(cr, 0.35, 0.35, 0.35, 0.8);
+        double dash[2] = {4, 4}; cairo_set_dash(cr, dash, 2, 0);
+        cairo_move_to(cr, x, 0); cairo_line_to(cr, x, h); cairo_stroke(cr);
+        cairo_set_dash(cr, nullptr, 0, 0);
+      }
+    }
+    if (!c.info.empty()) {
+      cairo_set_source_rgb(cr, 0.2, 0.2, 0.2);
+      cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+      cairo_set_font_size(cr, 12);
+      cairo_move_to(cr, 24, 24);
+      cairo_show_text(cr, c.info.c_str());
+    }
+    return FALSE;
+  }
+  if (S.mode == MODE_THD) {
+    drawGridEq(cr, w, h, S.sampleRate / 2.0);
+    const Curves &c = S.cur;
+    if (c.mode == MeasMode::Thd && c.n > 1) {
+      const double f0 = 10.0, f1 = S.sampleRate / 2.0;
+      const double dbTop = 24.0, dbBot = -96.0;
+      auto xOf = [&](double f) { return (std::log10(f) - std::log10(f0)) / (std::log10(f1) - std::log10(f0)) * (w - 1); };
+      auto yOf = [&](double db) { return (dbTop - db) / (dbTop - dbBot) * (h - 1); };
+      // espectro: barras estrechas en cada muestra de la curva
+      cairo_set_line_width(cr, 1.2);
+      cairo_set_source_rgba(cr, 0.10, 0.35, 0.85, 0.9);
+      for (size_t i = 0; i < c.x.size(); ++i) {
+        if (c.x[i] < f0 || c.x[i] > f1) continue;
+        double x = xOf(c.x[i]), y = yOf(c.a[i]);
+        cairo_move_to(cr, x, yOf(dbBot));
+        cairo_line_to(cr, x, y);
+      }
+      cairo_stroke(cr);
+      // marcas de armónicos
+      cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+      cairo_set_font_size(cr, 11);
+      for (size_t i = 0; i < c.marks.size(); ++i) {
+        double f = c.marks[i];
+        if (f < f0 || f > f1) continue;
+        double x = xOf(f);
+        cairo_set_source_rgba(cr, 0.80, 0.25, 0.10, 0.9);
+        cairo_move_to(cr, x, 0); cairo_line_to(cr, x, h); cairo_stroke(cr);
+        if (i < c.markLabels.size()) { cairo_move_to(cr, x + 2, 40 + 14 * (i % 4)); cairo_show_text(cr, c.markLabels[i].c_str()); }
+      }
+    }
+    if (!c.info.empty()) {
+      cairo_set_source_rgb(cr, 0.2, 0.2, 0.2);
+      cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+      cairo_set_font_size(cr, 12);
+      cairo_move_to(cr, 24, 24);
+      cairo_show_text(cr, c.info.c_str());
+    } else {
+      cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
+      cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+      cairo_set_font_size(cr, 16);
+      cairo_move_to(cr, 24, 30);
+      cairo_show_text(cr, "Pulsa ▶ marcha para medir THD");
+    }
     return FALSE;
   }
 
@@ -286,6 +365,72 @@ static void applyEngineMode() {
     default:       m = MeasMode::Thd; break;
   }
   S.eng->setMode(m);
+  if (S.paramStack)
+    gtk_stack_set_visible_child_name(GTK_STACK(S.paramStack),
+      S.mode == MODE_THD ? "thd" : (S.mode == MODE_DYN ? "dyn" : "eq"));
+}
+
+static void pushThd() {
+  if (!S.eng || !S.thdFreq) return;
+  S.eng->setThd(gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.thdFreq)),
+                gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.thdLvl)),
+                (int)gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.thdNh)));
+}
+static void pushDyn() {
+  if (!S.eng || !S.dynFreq) return;
+  double db[2] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb1)),
+                  gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb2))};
+  double du[2] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynT1)),
+                  gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynT2))};
+  S.eng->setDyn(gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynFreq)), db, du);
+}
+static void onSpinChanged(GtkEditable *, gpointer) { pushThd(); pushDyn(); }
+
+static GtkWidget *makeSpin(double lo, double hi, double stepv, double val) {
+  GtkWidget *s = gtk_spin_button_new_with_range(lo, hi, stepv);
+  gtk_spin_button_set_value(GTK_SPIN_BUTTON(s), val);
+  gtk_widget_set_size_request(s, 70, -1);
+  g_signal_connect(s, "value-changed", G_CALLBACK(onSpinChanged), nullptr);
+  return s;
+}
+
+static void buildParamRow(GtkWidget *box) {
+  S.paramStack = gtk_stack_new();
+  // --- página EQ: nada adicional por ahora ---
+  GtkWidget *eqPage = gtk_label_new("EQ: use impulso/barrido y tamaño de FFT arriba");
+  gtk_stack_add_named(GTK_STACK(S.paramStack), eqPage, "eq");
+  // --- página THD ---
+  GtkWidget *thdBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_box_pack_start(GTK_BOX(thdBox), gtk_label_new("frecuencia Hz:"), FALSE, FALSE, 2);
+  S.thdFreq = makeSpin(20, 20000, 10, 1000);
+  gtk_box_pack_start(GTK_BOX(thdBox), S.thdFreq, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(thdBox), gtk_label_new("nivel dB:"), FALSE, FALSE, 2);
+  S.thdLvl = makeSpin(-60, 6, 1, 0);
+  gtk_box_pack_start(GTK_BOX(thdBox), S.thdLvl, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(thdBox), gtk_label_new("armónicos hasta:"), FALSE, FALSE, 2);
+  S.thdNh = makeSpin(2, 8, 1, 6);
+  gtk_box_pack_start(GTK_BOX(thdBox), S.thdNh, FALSE, FALSE, 2);
+  gtk_stack_add_named(GTK_STACK(S.paramStack), thdBox, "thd");
+  // --- página Dinámica ---
+  GtkWidget *dynBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("frecuencia Hz:"), FALSE, FALSE, 2);
+  S.dynFreq = makeSpin(20, 20000, 10, 1000);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynFreq, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("tramo fuerte dB:"), FALSE, FALSE, 2);
+  S.dynDb1 = makeSpin(-60, 6, 1, 0);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynDb1, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("dur s:"), FALSE, FALSE, 2);
+  S.dynT1 = makeSpin(0.1, 10, 0.1, 1.0);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynT1, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("tramo débil dB:"), FALSE, FALSE, 2);
+  S.dynDb2 = makeSpin(-80, 6, 1, -20);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynDb2, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("dur s:"), FALSE, FALSE, 2);
+  S.dynT2 = makeSpin(0.1, 20, 0.5, 4.0);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynT2, FALSE, FALSE, 2);
+  gtk_stack_add_named(GTK_STACK(S.paramStack), dynBox, "dyn");
+
+  gtk_box_pack_start(GTK_BOX(box), S.paramStack, FALSE, FALSE, 2);
 }
 
 static void onModeToggled(GtkToggleButton *b, gpointer data) {
@@ -460,6 +605,12 @@ int main(int argc, char **argv) {
   GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
   gtk_box_pack_start(GTK_BOX(vbox), top, FALSE, FALSE, 0);
   buildTopBar(top);
+
+  GtkWidget *prow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+  gtk_box_pack_start(GTK_BOX(vbox), prow, FALSE, FALSE, 0);
+  buildParamRow(prow);
+  pushThd();
+  pushDyn();
 
   GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
   gtk_box_pack_start(GTK_BOX(vbox), hbox, TRUE, TRUE, 0);

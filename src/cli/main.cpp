@@ -1,10 +1,14 @@
 // plugdoc — verificación CLI del host CLAP (hito m2)
 //   plugdoc-cli <plugin.clap> [--sr 48000] [--list]
 #include "../host/clap_host.h"
+#include "../dsp/measurement.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <thread>
 #include <vector>
 
 using namespace plugdoc;
@@ -74,6 +78,56 @@ int main(int argc, char **argv) {
   bool finite = true;
   for (float f : outL) if (!std::isfinite(f)) finite = false;
   printf("salida finita: %s\n", finite ? "sí" : "NO");
+
+  // ------- medidas de motor (verificación headless m6/m7) -------
+  std::string meas = getenv("PLUGDOC_MEASURE") ? getenv("PLUGDOC_MEASURE") : "";
+  if (!meas.empty()) {
+    p.stop(); p.deactivate(); p.activateAt(sr, 16, 2048); p.start();
+    Engine e(p);
+    e.start();
+    if (meas == "thd") {
+      double f = getenv("PLUGDOC_THD_F") ? atof(getenv("PLUGDOC_THD_F")) : 1000.0;
+      double db = getenv("PLUGDOC_THD_DB") ? atof(getenv("PLUGDOC_THD_DB")) : 0.0;
+      int nh = getenv("PLUGDOC_THD_NH") ? atoi(getenv("PLUGDOC_THD_NH")) : 6;
+      e.setMode(MeasMode::Thd);
+      e.setThd(f, db, nh);
+      e.setRunning(true);
+      uint64_t s0 = 0; Curves c;
+      for (int i = 0; i < 100; ++i) { c = e.snapshot(); if (c.serial && c.mode == MeasMode::Thd) break; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
+      printf("\n[THD] %s\n", c.info.c_str());
+      for (size_t i = 0; i < c.marks.size(); ++i)
+        printf("  marca %s @ %.0f Hz\n", c.markLabels[i].c_str(), c.marks[i]);
+    } else if (meas == "eq") {
+      double hf = getenv("PLUGDOC_HF") ? atof(getenv("PLUGDOC_HF")) : 0.0;
+      if (hf != 0.0) p.queueParam(1, hf);  // HF shelf 10 kHz
+      e.setMode(MeasMode::EqImpulse);
+      e.setRunning(true);
+      Curves c;
+      for (int i = 0; i < 100; ++i) { c = e.snapshot(); if (c.serial && c.mode == MeasMode::EqImpulse) break; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
+      printf("\n[EQ] modo impulso, %u bins\n", c.n);
+      for (double f : {50.0, 100.0, 1000.0, 5000.0, 10000.0, 15000.0, 20000.0}) {
+        uint32_t k = (uint32_t)(f * (c.n - 1) * 2 / sr);
+        if (k < c.a.size()) printf("  %6.0f Hz: %+.2f dB\n", f, c.a[k]);
+      }
+    } else if (meas == "dyn") {
+      double db[2] = {0.0, -20.0}, du[2] = {1.0, 4.0};
+      e.setMode(MeasMode::Dyn);
+      e.setDyn(1000.0, db, du);
+      e.setRunning(true);
+      Curves c;
+      for (int i = 0; i < 100; ++i) { c = e.snapshot(); if (c.serial && c.mode == MeasMode::Dyn) break; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
+      printf("\n[DYN] %s\n", c.info.c_str());
+      // muestras de envolvente a tiempos clave (entrada vs salida)
+      for (double t : {0.5, 0.99, 1.05, 1.5, 3.0, 4.9}) {
+        size_t i = (size_t)(t * 1000);
+        if (i < c.a.size())
+          printf("  t=%.2fs envIn=%.4f envOut=%.4f (%+.1f dB)\n", t, c.a[i], c.b[i],
+                 20 * std::log10(c.b[i] > 1e-9 ? c.b[i] : 1e-9));
+      }
+    }
+    e.setRunning(false);
+    e.stop();
+  }
 
   p.stop();
   p.deactivate();

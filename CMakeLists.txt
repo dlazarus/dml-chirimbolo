@@ -18,14 +18,16 @@ target_include_directories(plugdoc_core PUBLIC
 target_link_libraries(plugdoc_core PUBLIC dl m pthread)
 
 # --- CLI de verificación (hito m2) ---
-add_executable(plugdoc-cli src/cli/main.cpp)
-target_link_libraries(plugdoc-cli PRIVATE plugdoc_core)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FFTW3 REQUIRED fftw3f)
+
+add_executable(plugdoc-cli src/cli/main.cpp src/dsp/measurement.cpp)
+target_include_directories(plugdoc-cli PRIVATE ${FFTW3_INCLUDE_DIRS})
+target_link_libraries(plugdoc-cli PRIVATE plugdoc_core ${FFTW3_LIBRARIES})
 
 # --- GUI GTK3 (hito m3 en adelante) ---
-find_package(PkgConfig)
 if(PkgConfig_FOUND)
   pkg_check_modules(GTK3 gtk+-3.0)
-  pkg_check_modules(FFTW3 fftw3f)
   if(GTK3_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/main_ui.cpp)
     add_executable(plugdoc
       src/ui/main_ui.cpp

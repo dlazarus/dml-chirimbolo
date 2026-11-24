@@ -29,6 +29,15 @@ void Engine::setSweepRange(double f1, double f2, bool log) {
 }
 void Engine::setViewPhase(bool on) { std::lock_guard<std::mutex> g(mtx_); viewPhase_ = on; }
 void Engine::setMs(bool ms) { std::lock_guard<std::mutex> g(mtx_); ms_ = ms; }
+void Engine::setThd(double f, double db, int n) {
+  std::lock_guard<std::mutex> g(mtx_);
+  thdFreq_ = f; thdDb_ = db; harmonics_ = std::max(2, std::min(16, n));
+}
+void Engine::setDyn(double f, const double segDb[2], const double segDurS[2]) {
+  std::lock_guard<std::mutex> g(mtx_);
+  dynFreq_ = f;
+  for (int i = 0; i < 2; ++i) { dynSegDb_[i] = segDb[i]; dynSegDur_[i] = std::max(0.05, segDurS[i]); }
+}
 void Engine::requestSampleRate(double sr) {
   std::lock_guard<std::mutex> g(mtx_);
   reqSr_ = sr; srDirty_ = true;
@@ -59,10 +68,9 @@ void Engine::run() {
     switch (m) {
       case MeasMode::EqImpulse: runEqImpulse(); break;
       case MeasMode::EqSweep:   runEqSweep();   break;
-      default:
-        // m6 (THD) y m7 (Dinámica): aún no implementado; no quemar CPU
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        break;
+      case MeasMode::Thd:       runThd();       break;
+      case MeasMode::Dyn:       runDyn();       break;
+      default: break;
     }
   }
 }
@@ -72,13 +80,15 @@ void Engine::run() {
 // módulo A). Sin ventana: la respuesta al impulso se transforma tal cual.
 // ---------------------------------------------------------------------------
 void Engine::runEqImpulse() {
+  auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
   const uint32_t block = 256;
   uint32_t n = 0;
-  std::vector<float> inL, inR, outL, outR, capL, capR;
+  std::vector<float> inL, inR, capL, capR;
   RealFft *fftL = nullptr, *fftR = nullptr;
   uint32_t lastN = 0;
 
   while (running_ && !quit_) {
+      if (!stillMine(MeasMode::EqImpulse)) break;
     uint32_t nCfg; double amp; bool ms; double sr;
     {
       std::lock_guard<std::mutex> g(mtx_);
@@ -97,13 +107,17 @@ void Engine::runEqImpulse() {
     std::fill(inR.begin(), inR.end(), 0.f);
     inL[0] = inR[0] = (float)amp;   // impulso en L y R (MS: se mide M/S abajo)
 
+    // (error pagado: no reasignar buffers dentro del bucle — realloc deja
+    //  outC colgando → segfault dentro del plugin)
+    std::vector<float> outBL(block), outBR(block);
     float *inC[2]  = {inL.data(), inR.data()};
-    float *outC[2] = {outL.data(), outR.data()};
+    float *outC[2] = {outBL.data(), outBR.data()};
     for (uint32_t off = 0; off < n; off += block) {
-      outL.assign(block, 0.f); outR.assign(block, 0.f);
+      std::fill(outBL.begin(), outBL.end(), 0.f);
+      std::fill(outBR.begin(), outBR.end(), 0.f);
       plugin_.process(inC, outC, block);
-      memcpy(capL.data() + off, outL.data(), block * sizeof(float));
-      memcpy(capR.data() + off, outR.data(), block * sizeof(float));
+      memcpy(capL.data() + off, outBL.data(), block * sizeof(float));
+      memcpy(capR.data() + off, outBR.data(), block * sizeof(float));
       // el impulso solo va en el primer bloque; el resto de la entrada es 0
       inL[0] = 0.f; inR[0] = 0.f;
     }
@@ -146,6 +160,7 @@ void Engine::runEqImpulse() {
 // samples (ganancia coherente de Hann = 0.5 → amplitud = 2|X[k]|/sum(w)).
 // ---------------------------------------------------------------------------
 void Engine::runEqSweep() {
+  auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
   const uint32_t win = 4096;
   const uint32_t block = 256;
   auto hann = makeHann(win);
@@ -233,6 +248,204 @@ void Engine::runEqSweep() {
       cur_.progress = double(i + 1) / steps;
       cur_.serial = ++serial_;
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// THD: senoidal coherente (número entero de periodos en la ventana → FFT sin
+// fuga con ventana rectangular), armónicos en k*h exactos. Definiciones PD:
+//   THD   = (Σ_{h=2..N} A_h) / A_1        (suma de magnitudes, no RSS)
+//   THD+N = A_resto / A_1                 (resto = todo lo que no es fundamental)
+// Los armónicos > Nyquist se reflejan: se busca su posición plegada y se marca.
+// ---------------------------------------------------------------------------
+void Engine::runThd() {
+  auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
+  const uint32_t W = 16384;
+  RealFft fftW(W);
+  std::vector<float> buf(W), capL(W), capR(W);
+  const uint32_t block = 256;
+  std::vector<float> oL(block), oR(block);
+  float *oC[2] = {oL.data(), oR.data()};
+  float *inC[2] = {buf.data(), buf.data()};  // mono: mismo canal para L=R
+
+  while (running_ && !quit_) {
+      if (!stillMine(MeasMode::Thd)) break;
+    double f0cfg, amp, sr; int nh; bool ms;
+    {
+      std::lock_guard<std::mutex> g(mtx_);
+      f0cfg = thdFreq_; amp = db2lin(thdDb_); nh = harmonics_; ms = ms_;
+    }
+    sr = plugin_.sampleRate();
+    double f0 = std::min(f0cfg, sr / 2.0 / (nh + 1) * 0.98);
+    f0 = std::max(5.0, f0);
+    // coherencia: k0 periodos exactos en W
+    uint32_t k0 = std::max<uint32_t>(1, uint32_t(std::lround(f0 * W / sr)));
+    double fExact = double(k0) * sr / W;
+    double dph = 2 * M_PI * fExact / sr;
+
+    // warmup (2 pasadas de W) + captura
+    for (int pass = 0; pass < 3; ++pass) {
+      double ph = 0;
+      for (uint32_t off = 0; off < W; off += block) {
+        for (uint32_t j = 0; j < block; ++j) { buf[j] = (float)(amp * std::sin(ph)); ph += dph; }
+        plugin_.drainPluginEvents();
+        inC[0] = inC[1] = buf.data();
+        plugin_.process(inC, oC, block);
+        if (pass == 2) memcpy(capL.data() + off, oL.data(), block * sizeof(float));
+        // R = misma entrada (para MS: S=0 salvo plugins que desequilibren)
+      }
+      if (pass < 2) { plugin_.drainPluginEvents(); }
+    }
+    // capturar también R: reprocesar con la misma entrada no vale (estado).
+    // Usamos L para todas las medidas salvo MS, donde M=L, S=R de una pasada
+    // con entrada estérea idéntica → S mide desbalance/no lineal en side.
+    (void)capR; (void)ms;
+
+    const std::complex<float> *X = fftW.forward(capL.data());
+    auto binMag = [&](uint64_t k) -> double {
+      if (k >= fftW.bins()) return 0.0;
+      return 2.0 * std::abs(X[k]) / W;
+    };
+    double a1 = binMag(k0);
+    double thdSum = 0.0, rssOther = 0.0;
+    std::vector<double> marks; std::vector<std::string> labels;
+    for (int h = 2; h <= nh; ++h) {
+      uint64_t kh = uint64_t(k0) * h;
+      double ah = 0; bool aliased = false;
+      if (kh < fftW.bins()) {
+        ah = binMag(kh);
+      } else {
+        // plegado por Nyquist: frecuencia plegada = |h*f0 - m*sr|
+        double fh = double(kh) * sr / W;
+        double fold = std::fabs(fh - sr);
+        while (fold > sr / 2.0) fold = std::fabs(fold - sr);
+        uint64_t kf = uint64_t(std::lround(fold * W / sr));
+        ah = binMag(kf);
+        aliased = true;
+      }
+      thdSum += ah;
+      char lb[32]; snprintf(lb, sizeof lb, "H%d%s", h, aliased ? "⚠" : "");
+      marks.push_back(double(kh) * sr / W);
+      labels.push_back(lb);
+    }
+    // THD+N: todo menos el bin de la fundamental (y DC se incluye como ruido)
+    double sumSq = 0.0;
+    for (uint32_t k = 0; k < fftW.bins(); ++k) {
+      if (k == k0) continue;
+      double m = 2.0 * std::abs(X[k]) / W;
+      sumSq += m * m;  // aproximación RSS de todos los bins (ruido+arm.)
+    }
+    double thdn = a1 > 1e-12 ? std::sqrt(sumSq) / a1 : 0.0;
+    double thd = a1 > 1e-12 ? thdSum / a1 : 0.0;
+
+    // espectro para dibujar: 2 puntos/bin no, muestrear cada 4 bins con max
+    uint32_t bins = fftW.bins();
+    std::vector<double> xs; std::vector<float> ys;
+    for (uint32_t k = 0; k < bins; k += 8) {
+      double mx = 0;
+      for (uint32_t j = k; j < std::min<uint32_t>(k + 8, bins); ++j)
+        mx = std::max(mx, (double)std::abs(X[j]));
+      xs.push_back(double(k) * sr / W);
+      double a = 2.0 * mx / W;
+      ys.push_back((float)(20.0 * std::log10(a > 1e-10 ? a : 1e-10)));
+    }
+
+    char info[192];
+    snprintf(info, sizeof info,
+             "f=%.0f Hz · nivel %+.1f dB · THD=%.3f%% (%.1f dB) · THD+N=%.3f%% (%.1f dB) · H2=%.1f dB · H3=%.1f dB",
+             fExact, 20 * std::log10(amp), thd * 100.0, 20 * std::log10(thd > 1e-9 ? thd : 1e-9),
+             thdn * 100.0, 20 * std::log10(thdn > 1e-9 ? thdn : 1e-9),
+             20 * std::log10(binMag(2 * k0) + 1e-12), 20 * std::log10(binMag(3 * k0) + 1e-12));
+
+    std::lock_guard<std::mutex> g(mtx_);
+    cur_.mode = MeasMode::Thd;
+    cur_.n = (uint32_t)xs.size();
+    cur_.x = std::move(xs); cur_.a = std::move(ys); cur_.b.clear();
+    cur_.pha.clear(); cur_.phb.clear();
+    cur_.viewPhase = false;
+    cur_.info = info;
+    cur_.marks = std::move(marks);
+    cur_.markLabels = std::move(labels);
+    cur_.progress = 1.0;
+    cur_.serial = ++serial_;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dinámica: 2 segmentos de senoidal (nivel fuerte → nivel débil), envolvente
+// pico de entrada y salida muestreada a 1 kHz. (Tramo inicial opcional en m8.)
+// ---------------------------------------------------------------------------
+void Engine::runDyn() {
+  auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
+  const uint32_t block = 256;
+  const uint32_t envRate = 1000;  // puntos/s
+  std::vector<float> buf(block); 
+  std::vector<float> oL(block), oR(block);
+  float *oC[2] = {oL.data(), oR.data()};
+  float *inC[2] = {buf.data(), buf.data()};
+
+  while (running_ && !quit_) {
+      if (!stillMine(MeasMode::Dyn)) break;
+    double f0, sr, db1, db2, t1, t2;
+    {
+      std::lock_guard<std::mutex> g(mtx_);
+      f0 = dynFreq_; db1 = dynSegDb_[0]; t1 = dynSegDur_[0];
+      db2 = dynSegDb_[1]; t2 = dynSegDur_[1]; ms_ = ms_; 
+    }
+    sr = plugin_.sampleRate();
+    double a1 = db2lin(db1), a2 = db2lin(db2);
+    uint32_t total = uint32_t((t1 + t2) * sr);
+    uint32_t nEnv = uint32_t((t1 + t2) * envRate);
+    std::vector<float> envIn(nEnv), envOut(nEnv);
+
+    // reinicio de filtros para que la lectura arranque limpia
+    plugin_.reset();
+    double ph = 0, dph = 2 * M_PI * f0 / sr;
+    uint32_t eIdx = 0, eCount = total / envRate;
+    uint32_t framesPerEnv = total / (nEnv ? nEnv : 1);
+    (void)eCount;
+    uint32_t envN = 0;  // contador dentro de la ventana de envolvente
+    float pkIn = 0, pkOut = 0;
+    for (uint32_t off = 0; off < total; off += block) {
+      uint32_t t = off;
+      double amp = (t < uint32_t(t1 * sr)) ? a1 : a2;
+      for (uint32_t j = 0; j < block && off + j < total; ++j) {
+        buf[j] = (float)(amp * std::sin(ph));
+        ph += dph;
+        if (ph > 2 * M_PI) ph -= 2 * M_PI;
+      }
+      plugin_.drainPluginEvents();
+      plugin_.process(inC, oC, block);
+      // envolventes por bloque (pico)
+      for (uint32_t j = 0; j < block && off + j < total; ++j) {
+        pkIn = std::max(pkIn, std::fabs(buf[j]));
+        pkOut = std::max(pkOut, std::fabs(oL[j]));
+        if (++envN >= framesPerEnv) {
+          envN = 0;
+          if (eIdx < nEnv) { envIn[eIdx] = pkIn; envOut[eIdx] = pkOut; ++eIdx; }
+          pkIn = 0; pkOut = 0;
+        }
+      }
+    }
+    std::vector<double> xs(nEnv); double dt = 1.0 / envRate;
+    for (uint32_t i = 0; i < nEnv; ++i) xs[i] = i * dt;
+
+    std::lock_guard<std::mutex> g(mtx_);
+    cur_.mode = MeasMode::Dyn;
+    cur_.n = nEnv;
+    cur_.x = std::move(xs);
+    cur_.a = std::move(envIn);   // envolvente de ENTRADA (referencia)
+    cur_.b = std::move(envOut);  // envolvente de SALIDA
+    cur_.pha.clear(); cur_.phb.clear();
+    cur_.viewPhase = false;
+    char info[128];
+    snprintf(info, sizeof info, "f=%.0f Hz: fuerte %+.0f dB %.1fs -> debil %+.0f dB %.1fs",
+             f0, db1, t1, db2, t2);
+    cur_.info = info;
+    cur_.marks = {t1};
+    cur_.markLabels = {"cambio"};
+    cur_.progress = 1.0;
+    cur_.serial = ++serial_;
   }
 }
 

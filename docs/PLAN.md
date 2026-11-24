@@ -44,17 +44,34 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   explícitos o el gráfico hexpand se lo come (tira de 40 px, error pagado).
   Ojo: popups de combos no salen en screencast (XWayland override-redirect).
   Pendiente de ver con motor: hot-swap sample rate (handler ya escrito).
-- [ ] **m4 motor medición** — hilo offline ultra (throttle suave), doble buffer
-  a UI 30-60 fps, codificación M/S.
-- [ ] **m5 EQ** — impulso→FFT (16k/32k/64k, amplitud+fase) + barrido por pasos
-  (log/lin, f1-f2) del fundamental; store/clear curva.
-- [ ] **m6 THD** — senoidal f/nivel, Blackman-Harris coherente, armónicos 2..8,
-  THD y THD+N (def. METODOLOGIA), picos espejo por aliasing, lecturas.
-- [ ] **m7 Dinámica** — segmentos editables (def. 1 s @0 dB → 4 s @-20 dB),
-  frecuencia ajustable; tiempo vs amplitud ±: entrada y salida en colores +
-  envolvente pico/RMS.
-- [ ] **m8 pulido v1** — zoom/escalas, L/R y M/S en todos los modos, capturas
-  portal GNOME, ritual de cierre.
+- [x] **m4 motor medición** — 24-nov: `src/dsp/measurement.{h,cpp}` (hilo
+  offline, config por mutex, snapshot doble-buffer + serial, poll UI 50 ms,
+  re-activación de sr DENTRO del hilo motor, salida por modo al instante).
+  Verificado en vivo: barrido barriendo con curva progresiva en la pantalla.
+- [x] **m5 EQ** — cerrado 24-nov: impulso verificado en GUI (plano ≈ -3,5 dB
+  por la saturación fija del 1073; coincide con el headless -3,58 dB) y en
+  CLI headless (PLUGDOC_MEASURE=eq, sube con HF+16); barrido verificado en
+  vivo antes. Toggle impulso/barrido, fase, FFT 8k..64k, store/clear OK.
+- [x] **m6 THD** — 24-nov: senoidal coherente (periodos enteros en 16384, sin
+  ventana → bins exactos), armónicos 2..N con marcas H2..H6 y ⚠ alias
+  (plegado |h·f0 - m·sr), THD (suma lineal de magnitudes, def. PD) y THD+N
+  (RSS del resto). Verificado headless (THD 24,7 % a 0 dB por el tanh fijo;
+  H2 ≈ -225 dB por simetría impar ✓) y en GUI (espectro + marcas + lecturas).
+- [x] **m7 Dinámica** — 24-nov: 2 segmentos editables (def. 1 s @0 dB →
+  4 s @-20 dB), envolventes pico entrada (azul) / salida (rojo) a 1 kpts/s,
+  marca discontinuo. Verificado headless (compresión tanh en tramo fuerte,
+  transparente en débil; con gain +40 todo queda limitado — correcto) y en
+  GUI. Falta tramo inicial opcional (m8).
+  Errores pagados: (a) `outL.assign()` dentro del bucle → realloc y puntero
+  colgando = segfault del plugin; (b) los bucles de modo no miraban `mode_`
+  (solo el barrido) → la UI no podía cambiar de modo: añadido stillMine();
+  (c) etiquetas de tiempo duplicadas en rejilla (mismo step que rejillas).
+- [ ] **m8 pulido v1** — pendiente: selector L/R→M/S en THD y Dyn (hoy THD
+  mide solo L; Dyn entrada mono), tramo inicial opcional en Dyn, quality/
+  velocidad de barrido (120 pasos ≈ 10 s), prueba de hot-swap sr desde la UI,
+  fase con plugin no lineal, capturas portal GNOME para registrar.
+  Hecho ya en el paso: modo-switch inmediato, etiquetas dinámicas, info sin
+  glifos raros, throttle suave (sleep 50 ms en reposo).
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 
