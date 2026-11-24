@@ -1,0 +1,41 @@
+# plugdoc — DECISIONES
+
+- **Nombre**: `plugdoc` (el usuario elige; provisional).
+- **Idioma UI**: español.
+- **Lenguaje/stack**: C++17. UI **GTK3 + Cairo**. Backend gráfico: Cairo sobre
+  GtkDrawingArea (grid log-Hz/dB y tiempo/amplitud dibujados a mano).
+  Por qué: cabeceras gtk3/cairo ya instaladas; Cairo es lo que ya usa nuestro
+  plugin de prueba; sin frameworks pesados (JUCE/Qt descartados).
+- **X11/XWayland**: la ventana del host fuerza backend X11 de GTK porque la
+  GUI CLAP (neve1073) se auto-incrusta con `XReparentWindow` sobre XID del
+  host. Verificado idéntico en REAPER en este equipo. Wayland-nativo imposible
+  para incrustar GUIs ajenas (sin foreign-window en GNOME).
+- **Sin driver de audio para medir**: alimentación directa a `process()` en
+  bucle, más rápido que real (igual que PD "ultra"). PipeWire/JACK solo harían
+  falta para hardware externo (fase 2, opcional). Nada de WAV: todo en
+  memoria; registro = capturas.
+- **Formatos**: CLAP primero (plugin propio neve1073 + SDK ligero). VST3 fase 2
+  (vst3sdk; GUI VST3 en Linux a investigar). LV2 opcional (lilv instalado).
+- **Sample rate**: selector 44.1/48/88.2/96/192 en la UI; default 48 kHz.
+  Cambio en caliente = deactivate/activate (CLAP 1.2 no tiene set_sample_rate).
+- **Ventana**: arranque maximizado, redimensionable; panel del plugin según
+  `gui.get_size` del plugin (1073: 204×819) con scroll si no cabe; gráfico
+  ocupa el resto.
+- **Enrutamiento**: v1 con conmutador **LR/MS** (PD-style): LR = señal en ambos
+  canales, curvas L y R; MS = señal en Mid, curvas M y S.
+- **Dinámica**: gráfico con señal de entrada (referencia) y salida en colores
+  distintos + envolvente (pico/RMS seleccionable) encima; segmentos editables,
+  default 1 s @ 0 dB → 4 s @ -20 dB (esquema PD de 3 tramos, con pre-tramo
+  opcional).
+- **THD**: armónicos 2..N con N seleccionable 2–8; THD y THD+N según manual PD.
+- **Plugin Doctor original / wine**: aparcado. El exe no arranca en wine y,
+  aun arreglándolo (prob. winetricks vcrun), solo cargaría plugins Windows;
+  para eso el usuario tiene un Debian con yabridge + wine 9.21. RE con Ghidra:
+  opcional, solo para detalles finos si hace falta.
+- **Licencia**: implementación independiente basada en la METODOLOGÍA pública
+  del manual; cero código/datos de DDMF.
+- **Registro multi-sesión**: docs/PLAN.md + ARRANQUE.md + HANDOFF.md +
+  METODOLOGIA.md + DECISIONES.md; commit por hito y por cierre de sesión;
+  convención en Apolo/.pi-agent/AGENTS.md (patrón copiado de rogue-re).
+- **CLAP headers**: third_party/clap-include (1.2.9) — build.sh clona si falta
+  (mismo método que neve1073-clap/build.sh).
