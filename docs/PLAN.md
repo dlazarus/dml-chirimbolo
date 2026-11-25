@@ -141,6 +141,26 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 Wine/Plugin Doctor original: **aparcado** (para Windows, el Debian con
 yabridge). El exe original no arranca en wine y ni así mediría plugins Linux.
 
+## Ruta multi-formato — estado m9 (sesión 8, 01-dic)
+
+- **`PluginBackend`** (`src/host/plugin_backend.h`) + `makeBackend()` por extensión: el
+  motor de medición va intacto sobre cualquier formato. `ClapPlugin` deriva de la interfaz.
+- **VST2 implementado** (`src/host/vst2_abi.h`, `src/host/vst2_plugin.{h,cpp}`): carga,
+  master callback, `processReplacing`, params 0..1 + display, chunks, GUI `effEditOpen(XID)`
+  con secuestro de ventana top-level (SWELL) vía `XQueryTree`+`XReparentWindow`.
+  Traza: `PLUGDOC_DEBUG=1` → `[vst2] master …`.
+- **No hay ningún VST2 de terceros instalado** para probarlo. Los 30 `.vst.so` de
+  `/opt/REAPER/Plugins/FX` son los Rea* de Cockos y **NO son hospedables fuera de REAPER**
+  (piden al host `DB2SLIDER`/`SLIDER2DB` —obligatorios— y luego SWELL+LICE+WDL enteros;
+  `libSwell.so` sólo exporta `SWELLAPI_GetFunc` con 337 entradas sin LICE, y el binario
+  `reaper` no exporta LICE; ReaPlugs standalone sólo existe para Windows). Detalle con
+  evidencia en `HANDOFF.md` → «Estado sesión 8».
+- **Siguiente**: m9 **VST3** con `third_party/vst3sdk` (licencia GPL3 compatible): probar
+  headless con `~/.vst3/Chorus Pedal.vst3` y **con GUI** con
+  `~/Apolo/winvst-linux/work/bin/bx_console-clone.vst3` (mismo DSP que el CLAP ya medido →
+  validación cruzada CLAP vs VST3). Alternativa para validar VST2: escribir un plugin VST2
+  de referencia en `tests/` (params + GUI X11 que se reparentea al XID del host).
+
 ## Verdad de campo
 
 `./build.sh && ./build/plugdoc-cli ~/Apolo/plugin/neve1073-clap/build/neve1073.clap`

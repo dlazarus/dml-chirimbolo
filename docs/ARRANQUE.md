@@ -41,23 +41,36 @@ Espera (neve1073, sin EC): las dos planas en **+3,45 dB** y las mismas fases
 el 1073 satura: el impulso transitorio se comprime menos que la senoidal
 estacionaria — es real, no un error de medida.
 
-## Arranque fase 2 (m9: VST3 / LV2 / extras)
+## Arranque fase 2 (m9: multi-formato)
+
+Estado (sesión 8): **`PluginBackend` ya existe** (`src/host/plugin_backend.h` +
+`makeBackend()` en `backend_factory.cpp`); `ClapPlugin` deriva de ella y **VST2 está
+implementado** (`src/host/vst2_abi.h`, `src/host/vst2_plugin.{h,cpp}`). El motor de
+medición (`src/dsp/measurement.cpp`) no toca formatos → no cambia nada al añadir backends.
+
+```bash
+./build/plugdoc-cli plugin.clap          # → «host CLAP»
+./build/plugdoc-cli algo.vst.so          # → «host VST2» (elegido por extensión)
+PLUGDOC_DEBUG=1 ./build/plugdoc-cli x.vst.so    # traza [vst2] master … (queries del host)
+```
 
 1. Compilar y pasar la verificación CLI de arriba (CLAP no debe romperse).
-2. Backend VST3: descargar el vst3sdk de Steinberg a `third_party/vst3sdk`
-   (GPL3; licencia del proyecto ya decidida GPL3 → compatible). Incrustar GUI
-   VST3 en
-   X11: `IPlugView::attached(IPlatformUI*, const void* hwnd)` con el XID del
-   socket GTK (misma idea que CLAP `set_parent`); investigar
-   `kPlatformTypeX11EmbedWindowID`.
-3. Encaje: `ClapPlugin` está tras una interfaz mínima (load/activate/process/
-   params/GUI) → crear `PluginBackend` abstracto y montar `Vst3Plugin` junto a
-   él; el motor (`src/dsp/measurement.cpp`) no cambia.
-4. LV2 opcional: `lilv` ya instalado en el sistema.
-5. Extras pendientes: null-test A/B (comparar dos instancias del mismo plugin),
-   espectrograma 2D (aliasing), medida de CPU del process().
-6. Plugin de prueba VST3 sugerido: buscar uno con GUI x11 nativa Linux
-   (evitar los que solo traen GUI GTK propia que reparentea mal).
+2. **Siguiente: backend VST3.** vst3sdk de Steinberg en `third_party/vst3sdk` (GPL3;
+   compatible con la licencia GPL3 del proyecto). `dlopen` del `.vst3/Contents/x86_64-linux`
+   (el `.vst3` es un DIR), `ExportPlugin(LinuxGetPluginFactory)`, `IComponent`/`IProcessor`,
+   params normalizados 0..1, `IComponentTable` para el catálogo, GUI:
+   `createView(kPlatformTypeX11EmbedWindowID)` + `attached(IPlatformUI*, const void *hwnd)`
+   pasando el XID de nuestro contenedor. Probar headless con `~/.vst3/Chorus Pedal.vst3`
+   (GUI rota: sólo DSP) y **con GUI** con `~/Apolo/winvst-linux/work/bin/bx_console-clone.vst3`
+   → mismo DSP que el CLAP ya medido = validación cruzada real.
+3. **VST2 está hecho pero sin banco de pruebas**: los `.vst.so` de REAPER son los Rea* de
+   Cockos y **no son hospedables fuera de REAPER** en Linux (piden al host DB2SLIDER/
+   SLIDER2DB y luego SWELL+LICE+WDL enteros; evidencia en HANDOFF «Estado sesión 8»).
+   Opciones para probar la ruta VST2: (a) escribir un plugin VST2 de referencia en `tests/`
+   (AEffect + params + GUI X11 que se reparentea al XID), o (b) conseguir un VST2 Linux de
+   terceros (Airwindows, DPF, Carla build).
+4. LV2 opcional: `lilv` ya instalado en el sistema (`bx_console-clone.lv2` sirve de prueba).
+5. Extras pendientes: null-test A/B, espectrograma 2D (aliasing), medida de CPU del process().
 
 ## Capturar una medición
 
