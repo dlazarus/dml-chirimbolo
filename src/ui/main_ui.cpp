@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // plugdoc — Copyright (C) 2026 Dani
 
-// plugdoc — UI GTK3 (backend X11) : hito m3 + pulido
-// Ventana: botones EQ/Dinámica/THD (grupo radio) + gráfico Cairo con rejilla
-// configurable (zoom) + panel con la GUI x11 del plugin CLAP incrustada.
+// plugdoc — UI GTK3 (backend X11)
+//
+// Dos ventanas:
+//   - principal: controles + gráfico de análisis (siempre visible; arranca SIN
+//     plugin cargado)
+//   - plugin: la GUI del plugin medido, incrustada por X11 (solo si el plugin la
+//     ofrece; se puede cerrar sin salir de la aplicación)
+//
+// Carga: botón «cargar plugin…» (navegador de archivos) o pasándolo por la línea
+// de órdenes. Se puede cambiar de plugin en caliente.
 //
 // Zoom en los modos de frecuencia (EQ y THD):
-//   - ctrl + rueda del ratón: acerca/aleja centrado en el cursor
-//   - click + arrastrar hacia abajo-derecha: zoom a la selección (rectángulo)
-//   - click + arrastrar hacia arriba-izquierda: restablece los límites por defecto
+//   - ctrl + rueda: arriba acerca, abajo aleja (centrado en el cursor)
+//   - click + arrastrar abajo-derecha: zoom al rectángulo
+//   - click + arrastrar arriba-izquierda: restablece los límites por defecto
 #include <gtk/gtk.h>
 #include <gdk/gdkx.h>
 #include <X11/Xlib.h>
@@ -29,7 +36,6 @@ using namespace plugdoc;
 // ---------------------------------------------------------------------------
 enum Mode { MODE_EQ = 0, MODE_DYN = 1, MODE_THD = 2 };
 
-// Ventana de visualización de un gráfico de frecuencia
 struct View {
   double f1 = 20.0, f2 = 20000.0;   // Hz (eje X log)
   double dbTop = 20.0, dbBot = -20.0;
@@ -41,38 +47,45 @@ static const double PHASE_TOP = 180.0, PHASE_BOT = -180.0;
 
 struct AppState {
   ClapPlugin plugin;
+  bool loaded = false;
+  std::string path;                 // plugin cargado
   GtkWidget *win = nullptr;
-  GtkWidget *graph = nullptr;      // GtkDrawingArea del gráfico
-  GtkWidget *embedArea = nullptr;  // GtkDrawingArea donde el plugin se incrusta
+  GtkWidget *graph = nullptr;
+  // ventana del plugin
+  GtkWidget *plugWin = nullptr;
+  GtkWidget *embedArea = nullptr;
   GtkWidget *embedScroll = nullptr;
+  bool guiEmbedded = false;
+  uint32_t guiW = 0, guiH = 0;
+  // controles
+  GtkWidget *openBtn = nullptr, *ejectBtn = nullptr, *guiBtn = nullptr;
   GtkWidget *modeBtn[3] = {};
   GtkWidget *lrBtn[2] = {};        // 0 = LR, 1 = M/S (grupo radio)
   GtkWidget *srcBtn[2] = {};       // 0 = impulso, 1 = barrido (grupo radio)
   GtkWidget *statusBar = nullptr;
+  GtkWidget *srCombo = nullptr, *fftCombo = nullptr, *qualCombo = nullptr,
+            *phaseBtn = nullptr, *runBtn = nullptr, *storeBtn = nullptr,
+            *clearBtn = nullptr;
   Mode mode = MODE_EQ;
-  bool lr = true;                  // true=LR false=MS
+  bool lr = true;
   double sampleRate = 48000.0;
-  bool guiEmbedded = false;
-  uint32_t guiW = 0, guiH = 0;
-  // motor (m4/m5)
+  // motor
   Engine *eng = nullptr;
-  Curves cur;                      // último snapshot del motor
-  std::unique_ptr<Curves> stored;  // curva store (comparación)
-  bool srcSweep = false;           // EQ: impulso (false) / barrido (true)
-  GtkWidget *runBtn = nullptr, *fftCombo = nullptr,
-            *phaseBtn = nullptr;
-  // fila de parámetros por modo (THD / Dinámica)
+  Curves cur;
+  std::unique_ptr<Curves> stored;
+  bool srcSweep = false;
+  // fila de parámetros por modo
   GtkWidget *paramStack = nullptr;
   GtkWidget *thdFreq = nullptr, *thdLvl = nullptr, *thdNh = nullptr;
   GtkWidget *dynFreq = nullptr, *dynDb1 = nullptr, *dynT1 = nullptr,
             *dynDb2 = nullptr, *dynT2 = nullptr;
   GtkWidget *dynPreDb = nullptr, *dynPreT = nullptr;
   GtkWidget *eqLvl = nullptr;
-  GtkWidget *qualCombo = nullptr;
   // vistas / zoom
   View eq{DEF_EQ}, thd{DEF_THD};
   bool dragging = false;
   double dX0 = 0, dY0 = 0, dX1 = 0, dY1 = 0;
+  std::string lastDir;
 };
 
 static AppState S;
@@ -95,9 +108,8 @@ static void clampView(View &v) {
 // ---------------------------------------------------------------------------
 // rejilla y ejes
 // ---------------------------------------------------------------------------
-// paso "bonito" para la rejilla de dB: solo valores ENTEROS (con pasos
-// fraccionarios, p. ej. 2.5, las etiquetas rotuladas con %.0f salían
-// inconsistentes: +10, +8, +5, +2, 0...)
+// paso "bonito" para la rejilla de dB: solo ENTEROS (con pasos fraccionarios,
+// p. ej. 2.5, las etiquetas rotuladas con %.0f salían inconsistentes)
 static double niceStep(double target) {
   const double cands[] = {1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000};
   double best = cands[0];
@@ -123,26 +135,19 @@ static void fmtHz(char *buf, size_t n, double f) {
   else                snprintf(buf, n, "%g", f);
 }
 
-// Rejilla de frecuencia (X log) + nivel (Y: dB o grados). Devuelve en xOf/yOf
-// los mapeadores para dibujar las curvas encima con la MISMA escala.
 struct Mapper {
   int w, h;
-  double f1, f2, v1, v2;       // v = dB arriba (dbTop) o grados (PHASE_TOP)
+  double f1, f2, v1, v2;
   bool phase;
   double xOf(double f) const {
     return (std::log10(f) - std::log10(f1)) / (std::log10(f2) - std::log10(f1)) * (w - 1) + 0.5;
   }
-  double yOf(double v) const {
-    return (v1 - v) / (v1 - v2) * (h - 1) + 0.5;
-  }
+  double yOf(double v) const { return (v1 - v) / (v1 - v2) * (h - 1) + 0.5; }
   double invF(double x) const {
     double t = (x - 0.5) / (w - 1);
     return std::pow(10.0, std::log10(f1) + t * (std::log10(f2) - std::log10(f1)));
   }
-  double invV(double y) const {
-    double t = (y - 0.5) / (h - 1);
-    return v1 - t * (v1 - v2);
-  }
+  double invV(double y) const { return v1 - (y - 0.5) / (h - 1) * (v1 - v2); }
 };
 
 static void drawGridFreq(cairo_t *cr, int w, int h, const View &v, bool phase, Mapper &m) {
@@ -151,8 +156,6 @@ static void drawGridFreq(cairo_t *cr, int w, int h, const View &v, bool phase, M
   m.v2 = phase ? PHASE_BOT : v.dbBot;
 
   cairo_set_line_width(cr, 1.0);
-
-  // --- verticales: cada década con subdivisiones 2..9 ---
   int d0 = (int)std::floor(std::log10(v.f1)), d1 = (int)std::ceil(std::log10(v.f2));
   for (int dec = d0; dec <= d1; ++dec) {
     for (int mm = 1; mm <= 9; ++mm) {
@@ -160,7 +163,6 @@ static void drawGridFreq(cairo_t *cr, int w, int h, const View &v, bool phase, M
       if (f < v.f1 || f > v.f2) continue;
       double x = m.xOf(f);
       bool major = (mm == 1), mid = (mm == 2 || mm == 5);
-      // si las líneas van muy juntas, tirar las menores
       double gap = std::fabs(m.xOf(f * 2) - x);
       if (!major && !mid && gap < 7) continue;
       cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.85 : (mid ? 0.55 : 0.28));
@@ -168,25 +170,22 @@ static void drawGridFreq(cairo_t *cr, int w, int h, const View &v, bool phase, M
     }
   }
 
-  // --- horizontales: paso "bonito" en dB, o cada 45° en fase ---
-  double step, zero = 0.0;
-  if (phase) { step = 45.0; zero = 0.0; }
-  else       { step = niceStep((v.dbTop - v.dbBot) / 8.0); zero = 0.0; }
+  double step;
+  if (phase) step = 45.0;
+  else       step = niceStep((v.dbTop - v.dbBot) / 8.0);
   double first = std::ceil((m.v2 - 1e-9) / step) * step;
   for (double val = first; val <= m.v1 + 1e-9; val += step) {
-    bool isZero = std::fabs(val - zero) < 1e-9;
+    bool isZero = std::fabs(val) < 1e-9;
     cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, isZero ? 0.9 : 0.35);
     if (isZero) cairo_set_line_width(cr, 1.4);
     cairo_move_to(cr, 0, m.yOf(val)); cairo_line_to(cr, w, m.yOf(val)); cairo_stroke(cr);
     cairo_set_line_width(cr, 1.0);
   }
 
-  // --- etiquetas ---
   cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
   cairo_set_font_size(cr, 11);
   char buf[32];
   auto label = [&](double x, double y, const char *txt) { labelChip(cr, txt, x, y); };
-  // eje X: etiquetas en 1/2/5 de cada década
   double lastLblX = -1e9;
   for (int dec = d0; dec <= d1; ++dec) {
     const double mm3[3] = {1, 2, 5};
@@ -197,7 +196,6 @@ static void drawGridFreq(cairo_t *cr, int w, int h, const View &v, bool phase, M
       if (x - lastLblX < 34) continue;
       lastLblX = x;
       fmtHz(buf, sizeof buf, f);
-      // si la etiqueta cae fuera por la derecha, se alinea a la izquierda de su línea
       double tx = x + 3;
       cairo_text_extents_t te;
       cairo_text_extents(cr, buf, &te);
@@ -206,13 +204,11 @@ static void drawGridFreq(cairo_t *cr, int w, int h, const View &v, bool phase, M
       label(tx, h - 5, buf);
     }
   }
-  // eje Y: dB a la izquierda, grados a la derecha
-  const bool left  = !phase;
-  const bool right = phase;
+  const bool left = !phase, right = phase;
   for (double val = first; val <= m.v1 + 1e-9; val += step) {
     double y = m.yOf(val);
     bool isZ = std::fabs(val) < 1e-9;
-    if (left && y > 10 && y < h - 18) {          // no pisar el eje X
+    if (left && y > 10 && y < h - 18) {
       if (isZ) snprintf(buf, sizeof buf, "0 dB");
       else     snprintf(buf, sizeof buf, "%+.0f dB", val);
       label(5, y - 3, buf);
@@ -236,6 +232,17 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   int w = al.width, h = al.height;
   cairo_set_source_rgb(cr, 0.96, 0.96, 0.94);
   cairo_paint(cr);
+
+  if (!S.loaded) {
+    const char *msg = "Sin plugin cargado · pulsa «cargar plugin…»";
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(cr, 18);
+    cairo_text_extents_t te; cairo_text_extents(cr, msg, &te);
+    cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
+    cairo_move_to(cr, (w - te.x_advance) / 2.0, h * 0.45);
+    cairo_show_text(cr, msg);
+    return FALSE;
+  }
 
   if (S.mode == MODE_DYN) {
     double tMax = (S.cur.mode == MeasMode::Dyn && S.cur.n > 1) ? S.cur.x.back() + 0.2 : 6.0;
@@ -263,12 +270,12 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       snprintf(buf, sizeof buf, "%.0f s", t);
       cairo_text_extents_t te; cairo_text_extents(cr, buf, &te);
       double tx = xOf(t) + 3;
-      if (tx + te.x_advance > w - 2) tx = w - 2 - te.x_advance;   // no cortar la última
+      if (tx + te.x_advance > w - 2) tx = w - 2 - te.x_advance;
       labelChip(cr, buf, tx, h - 5);
     }
     for (double a = -1.0; a <= 1.0 + 1e-9; a += 0.5) {
       double y = yOf(a);
-      if (y < 12 || y > h - 18) continue;      // no pisar el eje X ni el borde superior
+      if (y < 12 || y > h - 18) continue;
       if (std::fabs(a) < 1e-9) snprintf(buf, sizeof buf, "0.00");
       else                     snprintf(buf, sizeof buf, "%+.2f", a);
       labelChip(cr, buf, 5, y - 3);
@@ -324,7 +331,6 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   }
 
   if (S.mode == MODE_THD) {
-    // espectro en barras (estrechas), y en M/S la curva S por encima
     auto drawBars = [&](const std::vector<float> &ys, double r, double g, double b) {
       cairo_set_line_width(cr, 1.2);
       cairo_set_source_rgba(cr, r, g, b, 0.9);
@@ -340,7 +346,7 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
     drawBars(c.a, 0.10, 0.35, 0.85);
     if (!S.lr && c.b.size() == c.x.size()) drawBars(c.b, 0.10, 0.60, 0.25);
 
-    // marcas de armónicos: VERTICALES CORTAS arriba del todo (no cruzan el gráfico)
+    // marcas de armónicos: verticales CORTAS arriba (no cruzan el gráfico)
     cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, 11);
     for (size_t i = 0; i < c.marks.size(); ++i) {
@@ -361,10 +367,8 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       }
     }
     if (!c.info.empty()) {
-      cairo_set_source_rgb(cr, 0.2, 0.2, 0.2);
       cairo_set_font_size(cr, 12);
-      cairo_move_to(cr, 24, 44);
-      cairo_show_text(cr, c.info.c_str());
+      labelChip(cr, c.info.c_str(), 24, 44);
     }
     return FALSE;
   }
@@ -378,14 +382,12 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
     if (dashed) { double pat[2] = {6, 4}; cairo_set_dash(cr, pat, 2, 0); }
     else cairo_set_dash(cr, nullptr, 0, 0);
     bool started = false;
-    double px = 0; const int STRIDE = 1;   // pintamos todos los puntos
     for (size_t i = 0; i < xs.size(); ++i) {
       if (!std::isfinite(ys[i]) || !std::isfinite(xs[i])) { started = false; continue; }
       double x = m.xOf(xs[i]);
       double y = m.yOf(ys[i]);
-      if (y < -40) y = -40; if (y > h + 40) y = h + 40;   // recorta fuera de rango
+      if (y < -40) y = -40; if (y > h + 40) y = h + 40;
       if (x < -2000) x = -2000; if (x > w + 2000) x = w + 2000;
-      (void)px; (void)STRIDE;
       if (!started) { cairo_move_to(cr, x, y); started = true; }
       else cairo_line_to(cr, x, y);
     }
@@ -393,7 +395,6 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
     cairo_set_dash(cr, nullptr, 0, 0);
   };
 
-  // curvas store (comparación) primero, tenues
   if (S.stored && S.stored->n) {
     plot(S.stored->x, S.stored->viewPhase ? S.stored->pha : S.stored->a, 0.5, 0.5, 0.5, true);
     plot(S.stored->x, S.stored->viewPhase ? S.stored->phb : S.stored->b, 0.7, 0.6, 0.4, true);
@@ -402,7 +403,6 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   plot(c.x, ph ? c.pha : c.a, 0.10, 0.35, 0.85, false);   // L o M: azul
   plot(c.x, ph ? c.phb : c.b, 0.10, 0.60, 0.25, false);   // R o S: verde
 
-  // leyenda + progreso
   cairo_set_source_rgb(cr, 0.25, 0.25, 0.25);
   cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
   cairo_set_font_size(cr, 12);
@@ -421,8 +421,7 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   return FALSE;
 }
 
-// rectángulo de selección de zoom, encima de todo
-static void drawZoomRubber(cairo_t *cr, int w, int h) {
+static void drawZoomRubber(cairo_t *cr) {
   if (!S.dragging) return;
   double x0 = std::min(S.dX0, S.dX1), x1 = std::max(S.dX0, S.dX1);
   double y0 = std::min(S.dY0, S.dY1), y1 = std::max(S.dY0, S.dY1);
@@ -437,8 +436,7 @@ static void drawZoomRubber(cairo_t *cr, int w, int h) {
   cairo_set_dash(cr, nullptr, 0, 0);
 }
 
-// pista de zoom, arriba a la derecha (no pisa el eje X ni sus etiquetas)
-static void drawZoomHint(cairo_t *cr, int w, int h) {
+static void drawZoomHint(cairo_t *cr, int w) {
   cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
   cairo_set_font_size(cr, 10);
   cairo_set_source_rgba(cr, 0.45, 0.45, 0.45, 0.9);
@@ -447,13 +445,12 @@ static void drawZoomHint(cairo_t *cr, int w, int h) {
   cairo_text_extents_t te; cairo_text_extents(cr, hint, &te);
   cairo_move_to(cr, w - te.x_advance - 8, 16);
   cairo_show_text(cr, hint);
-  (void)h;
 }
 
 static gboolean onGraphDrawAll(GtkWidget *area, cairo_t *cr, gpointer d) {
   onGraphDraw(area, cr, d);
   GtkAllocation al; gtk_widget_get_allocation(area, &al);
-  if (S.mode != MODE_DYN) { drawZoomRubber(cr, al.width, al.height); drawZoomHint(cr, al.width, al.height); }
+  if (S.loaded && S.mode != MODE_DYN) { drawZoomRubber(cr); drawZoomHint(cr, al.width); }
   return FALSE;
 }
 
@@ -465,37 +462,34 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
     fprintf(stderr, "[scroll] dir=%d delta_y=%+g state=0x%x ctrl=%d\n",
             (int)ev->direction, ev->delta_y, (unsigned)ev->state,
             (ev->state & GDK_CONTROL_MASK) ? 1 : 0);
-  if (S.mode == MODE_DYN) return FALSE;
+  if (!S.loaded || S.mode == MODE_DYN) return FALSE;
   if (!(ev->state & GDK_CONTROL_MASK)) return FALSE;   // solo ctrl+rueda
   GtkAllocation al; gtk_widget_get_allocation(area, &al);
   View &v = curView();
   Mapper m; m.w = al.width; m.h = al.height;
   bool phase = (S.mode == MODE_EQ && S.cur.viewPhase);
-  m.f1 = v.f1; m.f2 = v.f2;
-  m.phase = phase;
+  m.f1 = v.f1; m.f2 = v.f2; m.phase = phase;
   m.v1 = phase ? PHASE_TOP : v.dbTop;
   m.v2 = phase ? PHASE_BOT : v.dbBot;
 
-  // Rueda: con GDK_SMOOTH_SCROLL_MASK la rueda del ratón llega como
-  // GDK_SCROLL_SMOOTH (direction != UP/DOWN) → hay que mirar delta_y.
-  // delta_y < 0 = rueda hacia arriba = ACERCAR. Sin esto, siempre alejaba.
+  // Rueda: NO se pide GDK_SMOOTH_SCROLL_MASK porque bajo Mutter/XWayland llega
+  // como SMOOTH con delta_y = 0 (sin signo) → UP/DOWN discretos. Se aceptan
+  // además los deltas suaves reales si el backend los da.
   double steps = 0;
-  if (ev->direction == GDK_SCROLL_UP)        steps = 1;
-  else if (ev->direction == GDK_SCROLL_DOWN) steps = -1;
+  if (ev->direction == GDK_SCROLL_UP)          steps = 1;
+  else if (ev->direction == GDK_SCROLL_DOWN)   steps = -1;
   else if (ev->direction == GDK_SCROLL_SMOOTH) steps = -ev->delta_y;
-  else if (ev->direction == GDK_SCROLL_LEFT) steps = 1;
-  else if (ev->direction == GDK_SCROLL_RIGHT) steps = -1;
+  else if (ev->direction == GDK_SCROLL_LEFT)   steps = 1;
+  else if (ev->direction == GDK_SCROLL_RIGHT)  steps = -1;
   if (steps == 0.0) return FALSE;
   if (steps > 3) steps = 3; if (steps < -3) steps = -3;
   double k = std::pow(0.8, steps);   // >1 acerca, <1 aleja
-  // centro del zoom en el cursor (log en X)
+
   double fc = m.invF(ev->x), vc = m.invV(ev->y);
   double lf = std::log10(v.f1), l2 = std::log10(v.f2), lcf = std::log10(fc);
   v.f1 = std::pow(10.0, lcf + (lf - lcf) * k);
   v.f2 = std::pow(10.0, lcf + (l2 - lcf) * k);
-  if (phase) {   // en fase solo se_zoomea X
-    ;
-  } else {
+  if (!phase) {                       // en la vista de grados solo se zoomea X
     v.dbTop = vc + (v.dbTop - vc) * k;
     v.dbBot = vc + (v.dbBot - vc) * k;
   }
@@ -511,7 +505,7 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
   if (getenv("PLUGDOC_DEBUG"))
     fprintf(stderr, "[button] type=%d button=%d x=%.0f y=%.0f state=0x%x\n",
             (int)ev->type, (int)ev->button, ev->x, ev->y, (unsigned)ev->state);
-  if (S.mode == MODE_DYN) return FALSE;
+  if (!S.loaded || S.mode == MODE_DYN) return FALSE;
   if (ev->type == GDK_BUTTON_PRESS && ev->button == 1) {
     S.dragging = true; S.dX0 = S.dX1 = ev->x; S.dY0 = S.dY1 = ev->y;
     gtk_widget_queue_draw(area);
@@ -521,20 +515,20 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
     S.dragging = false;
     View &v = curView();
     double dx = ev->x - S.dX0, dy = ev->y - S.dY0;
-    if (dx < -12 && dy < -12) {           // ↖ = restablecer
+    if (dx < -12 && dy < -12) {           // arriba-izquierda = restablecer
       if (S.mode == MODE_THD) v = DEF_THD; else v = DEF_EQ;
       v.f2 = std::min(v.f2, S.sampleRate / 2.0);
-    } else if (dx > 12 && dy > 12) {      // ↘ = zoom a la selección
+    } else if (dx > 12 && dy > 12) {      // abajo-derecha = zoom a la selección
       Mapper m; GtkAllocation al; gtk_widget_get_allocation(area, &al);
       m.w = al.width; m.h = al.height;
       bool phase = (S.mode == MODE_EQ && S.cur.viewPhase);
       m.f1 = v.f1; m.f2 = v.f2; m.phase = phase;
       m.v1 = phase ? PHASE_TOP : v.dbTop; m.v2 = phase ? PHASE_BOT : v.dbBot;
-      double fa = m.invF(std::min(S.dX0, S.dX1)), fb = m.invF(std::max(S.dX0, S.dX1));
-      v.f1 = fa; v.f2 = fb;
+      v.f1 = m.invF(std::min(S.dX0, S.dX1));
+      v.f2 = m.invF(std::max(S.dX0, S.dX1));
       if (!phase) {
-        double vTop = m.invV(std::min(S.dY0, S.dY1)), vBot = m.invV(std::max(S.dY0, S.dY1));
-        v.dbTop = vTop; v.dbBot = vBot;
+        v.dbTop = m.invV(std::min(S.dY0, S.dY1));
+        v.dbBot = m.invV(std::max(S.dY0, S.dY1));
       }
     }
     clampView(v);
@@ -561,10 +555,51 @@ static gboolean onGraphMotion(GtkWidget *area, GdkEventMotion *ev, gpointer) {
 }
 
 // ---------------------------------------------------------------------------
-// incrustación de la GUI del plugin
+// ventana del plugin (separada de la de análisis)
 // ---------------------------------------------------------------------------
+static gboolean onEmbedDraw(GtkWidget *area, cairo_t *cr, gpointer) {
+  GtkAllocation al;
+  gtk_widget_get_allocation(area, &al);
+  cairo_set_source_rgb(cr, 0.85, 0.85, 0.83);
+  cairo_paint(cr);
+  if (!S.guiEmbedded) {
+    cairo_set_source_rgb(cr, 0.4, 0.4, 0.4);
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr, 12);
+    cairo_move_to(cr, 12, 24);
+    cairo_show_text(cr, S.loaded ? "este plugin no ofrece GUI" : "sin plugin cargado");
+  }
+  return FALSE;
+}
+
+// Ajusta la ventana del plugin para que la GUI quepa JUSTA (sin barras de
+// scroll): comparamos el alto ancho realmente asignado al scrolled con el que
+// pide el plugin y corregimos por defecto (así da igual el alto de la barra de
+// título del WM). Además la colocamos a la derecha, tapando lo mínimo.
+static gboolean fitPluginWindow(gpointer) {
+  if (!S.plugWin || !S.embedScroll || !S.guiW || !S.guiH) return G_SOURCE_REMOVE;
+  GtkAllocation a, wa;
+  gtk_widget_get_allocation(S.embedScroll, &a);
+  gtk_widget_get_allocation(S.plugWin, &wa);
+  // corrección CON SIGNO: si no, la ventana se queda más ancha/alta que la GUI
+  // del plugin y queda una franja gris al lado (error visto 25-nov)
+  int dw = (int)S.guiW - a.width, dh = (int)S.guiH - a.height;
+  if (std::abs(dw) > 1 || std::abs(dh) > 1) {
+    int nw = std::max(140, (int)(wa.width + dw));
+    int nh = std::max(140, (int)(wa.height + dh));
+    gtk_window_resize(GTK_WINDOW(S.plugWin), nw, nh);
+  }
+  // colocarla a la derecha (tapando lo mínimo del gráfico)
+  GdkWindow *root = gdk_get_default_root_window();
+  int sw = root ? gdk_window_get_width(root) : 1920;
+  int x = sw - (int)S.guiW - 48;
+  if (x < 0) x = 0;
+  gtk_window_move(GTK_WINDOW(S.plugWin), x, 56);
+  return G_SOURCE_REMOVE;
+}
+
 static void embedPluginGui() {
-  if (S.guiEmbedded || !S.plugin.isLoaded()) return;
+  if (S.guiEmbedded || !S.loaded || !S.embedArea) return;
   if (!S.plugin.guiSupportsX11(false)) {
     gtk_label_set_text(GTK_LABEL(S.statusBar), "El plugin no ofrece GUI x11 embebible");
     return;
@@ -583,6 +618,7 @@ static void embedPluginGui() {
   }
   if (S.plugin.guiGetSize(S.guiW, S.guiH)) {
     gtk_widget_set_size_request(S.embedArea, (int)S.guiW, (int)S.guiH);
+    // el tamaño de la ventana lo corrige fitPluginWindow (descuenta decorations)
   } else {
     S.guiW = 300; S.guiH = 400;
     gtk_widget_set_size_request(S.embedArea, 300, 400);
@@ -593,30 +629,232 @@ static void embedPluginGui() {
     GtkAdjustment *va = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(S.embedScroll));
     if (ha) gtk_adjustment_set_value(ha, 0);
     if (va) gtk_adjustment_set_value(va, 0);
-    char msg[256];
-    snprintf(msg, sizeof msg, "%s — GUI incrustada %ux%u", S.plugin.pluginName().c_str(), S.guiW, S.guiH);
+    char msg[512];
+    snprintf(msg, sizeof msg, "%s (%s) — GUI incrustada %ux%u",
+             S.plugin.pluginName().c_str(), S.plugin.pluginId().c_str(), S.guiW, S.guiH);
     gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
+    if (S.plugWin) {
+      char t[256]; snprintf(t, sizeof t, "plugdoc · %s", S.plugin.pluginName().c_str());
+      gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
+      fitPluginWindow(nullptr);          // primer ajuste
+      g_timeout_add(250, fitPluginWindow, nullptr);  // y uno tras repartir tamaño
+    }
   } else {
     gtk_label_set_text(GTK_LABEL(S.statusBar), "gui.show() falló");
   }
 }
 
-static gboolean onEmbedDraw(GtkWidget *area, cairo_t *cr, gpointer) {
-  GtkAllocation al;
-  gtk_widget_get_allocation(area, &al);
-  cairo_set_source_rgb(cr, 0.85, 0.85, 0.83);
-  cairo_paint(cr);
-  if (!S.guiEmbedded) {
-    cairo_set_source_rgb(cr, 0.4, 0.4, 0.4);
-    cairo_move_to(cr, 12, 24);
-    cairo_show_text(cr, "panel del plugin");
+// esperamos a que el área del plugin tenga ventana mapeada antes de incrustar
+static int embedTries = 0;
+static gboolean doEmbedIdle(gpointer) {
+  if (!S.loaded || !S.embedArea) return G_SOURCE_REMOVE;
+  if (S.guiEmbedded) return G_SOURCE_REMOVE;
+  if (gtk_widget_get_realized(S.embedArea) && gtk_widget_get_mapped(S.embedArea)) {
+    embedPluginGui();
+    embedTries = 0;
+    return G_SOURCE_REMOVE;
   }
-  return FALSE;
+  if (++embedTries > 40) { embedTries = 0; return G_SOURCE_REMOVE; }
+  return G_SOURCE_CONTINUE;
 }
 
-static gboolean doEmbedIdle(gpointer) {
-  embedPluginGui();
-  return G_SOURCE_REMOVE;
+static gboolean onPlugWinDelete(GtkWidget *w, GdkEvent *, gpointer) {
+  // cerrar la ventana del plugin NO cierra la app: solo la oculta
+  gtk_widget_hide(w);
+  return TRUE;
+}
+
+static void createPluginWindow() {
+  if (S.plugWin) return;
+  S.plugWin = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title(GTK_WINDOW(S.plugWin), "plugdoc · plugin");
+  gtk_window_set_resizable(GTK_WINDOW(S.plugWin), TRUE);
+  gtk_window_set_default_size(GTK_WINDOW(S.plugWin), 320, 640);
+  g_signal_connect(S.plugWin, "delete-event", G_CALLBACK(onPlugWinDelete), nullptr);
+
+  S.embedScroll = gtk_scrolled_window_new(nullptr, nullptr);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(S.embedScroll),
+                                 GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(S.embedScroll), 120);
+  gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(S.embedScroll), 120);
+  // que la ventana natural sea del tamaño de la GUI del plugin (si no, el
+  // scrolled se estira y queda una franja gris al lado del panel del plugin)
+  if (GTK_IS_SCROLLED_WINDOW(S.embedScroll)) {
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(S.embedScroll), TRUE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(S.embedScroll), TRUE);
+  }
+  S.embedArea = gtk_drawing_area_new();
+  gtk_widget_set_size_request(S.embedArea, 204, 400);
+  g_signal_connect(S.embedArea, "draw", G_CALLBACK(onEmbedDraw), nullptr);
+  gtk_container_add(GTK_CONTAINER(S.embedScroll), S.embedArea);
+  gtk_container_add(GTK_CONTAINER(S.plugWin), S.embedScroll);
+}
+
+static void showPluginWindow() {
+  createPluginWindow();
+  gtk_widget_show_all(S.plugWin);
+  // present: sin esto, al recargar un plugin la ventana queda DETRÁS de la
+  // principal maximizada (error visto 25-nov)
+  gtk_window_present(GTK_WINDOW(S.plugWin));
+  // incrustar cuando el área esté mapeada
+  embedTries = 0;
+  g_idle_add(doEmbedIdle, nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// carga / descarga del plugin
+// ---------------------------------------------------------------------------
+static void syncControlSensitivity();
+static void applyEngineMode();
+static void applyQualFromCombo();
+static void pushThd(); static void pushDyn(); static void pushEq();
+static void setStatus(const char *msg) {
+  if (S.statusBar) gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
+}
+
+static void unloadPlugin() {
+  if (S.eng) { S.eng->stop(); delete S.eng; S.eng = nullptr; }
+  S.plugin.unload();
+  S.loaded = false;
+  S.guiEmbedded = false;
+  S.stored.reset();
+  S.cur = Curves();
+  if (S.plugWin) {
+    gtk_widget_hide(S.plugWin);
+    char t[256]; snprintf(t, sizeof t, "plugdoc · plugin");
+    gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
+  }
+  if (S.embedArea) gtk_widget_queue_draw(S.embedArea);
+  syncControlSensitivity();
+  gtk_widget_queue_draw(S.graph);
+}
+
+// Carga (o recarga) un plugin. Devuelve false con el motivo en setStatus.
+static bool loadPlugin(const std::string &path) {
+  if (S.eng) { S.eng->stop(); delete S.eng; S.eng = nullptr; }
+  if (S.loaded) S.plugin.unload();
+  S.stored.reset();
+  S.cur = Curves();
+  S.guiEmbedded = false;
+
+  std::string err;
+  if (!S.plugin.load(path, err)) {
+    char msg[600];
+    snprintf(msg, sizeof msg, "No se pudo cargar %s: %s", path.c_str(), err.c_str());
+    setStatus(msg);
+    S.loaded = false;
+    S.eng = nullptr;
+    syncControlSensitivity();
+    gtk_widget_queue_draw(S.graph);
+    return false;
+  }
+  if (!S.plugin.activateAt(S.sampleRate, 16, 2048)) {
+    setStatus("activate() falló (¿sample rate o formato no soportado?)");
+    S.plugin.unload();
+    S.loaded = false;
+    syncControlSensitivity();
+    gtk_widget_queue_draw(S.graph);
+    return false;
+  }
+  S.plugin.start();
+  S.loaded = true;
+  S.path = path;
+
+  // motor nuevo, apuntando al plugin nuevo
+  S.eng = new Engine(S.plugin);
+  S.eng->start();
+  applyEngineMode();
+  pushThd(); pushDyn(); pushEq();
+  if (S.fftCombo) {
+    gchar *t = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(S.fftCombo));
+    if (t) { S.eng->setFftSize((uint32_t)atoi(t)); g_free(t); }
+  }
+  applyQualFromCombo();
+  S.eng->setMs(!S.lr);
+  S.eng->setViewPhase(S.phaseBtn && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(S.phaseBtn)));
+  syncControlSensitivity();
+
+  // marcha: se mantiene el estado del botón
+  if (S.runBtn) {
+    bool on = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(S.runBtn));
+    S.eng->setRunning(on);
+  }
+
+  char msg[600];
+  snprintf(msg, sizeof msg, "%s (%s) · %u in / %u out · %zu params · sin medir",
+           S.plugin.pluginName().c_str(), S.plugin.pluginId().c_str(),
+           S.plugin.audioInputs(), S.plugin.audioOutputs(), S.plugin.params().size());
+  setStatus(msg);
+
+  // GUI en su propia ventana
+  if (S.plugin.guiSupportsX11(false)) showPluginWindow();
+  else if (S.plugWin) {
+    snprintf(msg, sizeof msg, "%s — sin GUI embebible", S.plugin.pluginName().c_str());
+    setStatus(msg);
+  }
+  gtk_widget_queue_draw(S.graph);
+  return true;
+}
+
+// «mostrar GUI»: recupera la ventana del plugin tras cerrarla (cerrarla solo la
+// oculta; la medición sigue viva). Si por lo que fuera no estaba incrustada, la
+// incrusta ahora.
+static void showPluginGuiBtn(GtkButton *, gpointer) {
+  if (!S.loaded) return;
+  if (!S.plugin.guiSupportsX11(false)) { setStatus("este plugin no ofrece GUI embebible"); return; }
+  showPluginWindow();
+  gtk_window_present(GTK_WINDOW(S.plugWin));
+  if (!S.guiEmbedded) { embedTries = 0; g_idle_add(doEmbedIdle, nullptr); }
+  fitPluginWindow(nullptr);              // reencaja y recoloca a la derecha
+  g_timeout_add(250, fitPluginWindow, nullptr);
+}
+
+static void ejectPlugin(GtkButton *, gpointer) {
+  unloadPlugin();
+  setStatus("Sin plugin cargado · pulsa «cargar plugin…»");
+}
+
+static void openPluginDialog(GtkButton *, gpointer) {
+  GtkWidget *dlg = gtk_file_chooser_dialog_new(
+      "Cargar plugin a medir", GTK_WINDOW(S.win), GTK_FILE_CHOOSER_ACTION_OPEN,
+      "_Cancelar", GTK_RESPONSE_CANCEL, "_Cargar", GTK_RESPONSE_ACCEPT, nullptr);
+  gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+
+  struct { const char *name, *pat; } flt[] = {
+    {"CLAP (*.clap)", "*.clap"}, {"VST3 (*.vst3)", "*.vst3"},
+    {"VST2 / shared (*.so)", "*.so"}, {"Todos los archivos", "*"},
+  };
+  for (auto &f : flt) {
+    GtkFileFilter *gf = gtk_file_filter_new();
+    gtk_file_filter_set_name(gf, f.name);
+    gtk_file_filter_add_pattern(gf, f.pat);
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), gf);
+  }
+
+  // carpeta inicial: la última usada; si no, ~/.clap → /opt/REAPER/Plugins/FX → home
+  std::string dir = S.lastDir;
+  if (dir.empty()) {
+    char *c1 = g_build_filename(g_get_home_dir(), ".clap", nullptr);
+    if (g_file_test(c1, G_FILE_TEST_IS_DIR)) dir = c1;
+    else if (g_file_test("/opt/REAPER/Plugins/FX", G_FILE_TEST_IS_DIR)) dir = "/opt/REAPER/Plugins/FX";
+    else dir = g_get_home_dir();
+    g_free(c1);
+  }
+  if (S.loaded && !S.path.empty() && S.path.find_last_of('/') != std::string::npos)
+    dir = S.path.substr(0, S.path.find_last_of('/'));
+  gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dlg), dir.c_str());
+
+  if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+    char *name = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+    if (name) {
+      std::string p = name;
+      size_t s = p.find_last_of('/');
+      if (s != std::string::npos) S.lastDir = p.substr(0, s);
+      loadPlugin(p);
+      g_free(name);
+    }
+  }
+  gtk_widget_destroy(dlg);
 }
 
 // ---------------------------------------------------------------------------
@@ -658,6 +896,15 @@ static void pushEq() {
 }
 static void onSpinChanged(GtkEditable *, gpointer) { pushThd(); pushDyn(); pushEq(); }
 
+static void applyQualFromCombo() {
+  if (!S.eng || !S.qualCombo) return;
+  int i = gtk_combo_box_get_active(GTK_COMBO_BOX(S.qualCombo));
+  if (i < 0) i = 1;
+  if (i == 0)      { S.eng->setSweepSteps(64);  S.eng->setSweepPaceMs(10); }
+  else if (i == 1) { S.eng->setSweepSteps(160); S.eng->setSweepPaceMs(35); }
+  else             { S.eng->setSweepSteps(360); S.eng->setSweepPaceMs(60); }
+}
+
 static GtkWidget *makeSpin(double lo, double hi, double stepv, double val) {
   GtkWidget *s = gtk_spin_button_new_with_range(lo, hi, stepv);
   gtk_spin_button_set_value(GTK_SPIN_BUTTON(s), val);
@@ -673,7 +920,7 @@ static void buildParamRow(GtkWidget *box) {
   S.eqLvl = makeSpin(-60, 6, 1, 0);
   gtk_box_pack_start(GTK_BOX(eqBox), S.eqLvl, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(eqBox), gtk_label_new(
-    "(la curva de referencia guardada se pinta de gris discontinuo)"), FALSE, FALSE, 6);
+    "(la curva guardada se pinta de gris discontinuo)"), FALSE, FALSE, 6);
   gtk_stack_add_named(GTK_STACK(S.paramStack), eqBox, "eq");
 
   GtkWidget *thdBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -715,30 +962,41 @@ static void buildParamRow(GtkWidget *box) {
   gtk_box_pack_start(GTK_BOX(box), S.paramStack, FALSE, FALSE, 2);
 }
 
-// Botón de grupo exclusivo SIN indicador: al ser radio, la pestaña activa
-// queda siempre marcada y una segunda pulsación no la desmarca.
+// Botón de grupo exclusivo SIN indicador: la opción activa queda siempre marcada
 static GtkWidget *makeRadioBtn(const char *label, GtkWidget *groupMember,
                                GCallback cb, gpointer data) {
   GtkWidget *b = gtk_radio_button_new_with_label_from_widget(
       groupMember ? GTK_RADIO_BUTTON(groupMember) : nullptr, label);
-  gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(b), FALSE);  // pinta como botón, sin círculo
+  gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(b), FALSE);
   g_signal_connect(b, "toggled", cb, data);
   return b;
 }
 
-// los controles de EQ solo aplican en EQ; los de FFT/barrido idem
 static void syncControlSensitivity() {
-  bool eq = (S.mode == MODE_EQ);
-  for (int i = 0; i < 2; ++i)
+  bool have = S.loaded;
+  bool eq = have && S.mode == MODE_EQ;
+  if (S.ejectBtn) gtk_widget_set_sensitive(S.ejectBtn, have);
+  if (S.guiBtn)   gtk_widget_set_sensitive(S.guiBtn, have);
+  for (int i = 0; i < 3; ++i) if (S.modeBtn[i]) gtk_widget_set_sensitive(S.modeBtn[i], have);
+  for (int i = 0; i < 2; ++i) {
+    if (S.lrBtn[i])  gtk_widget_set_sensitive(S.lrBtn[i], have);
     if (S.srcBtn[i]) gtk_widget_set_sensitive(S.srcBtn[i], eq);
-  if (S.phaseBtn)  gtk_widget_set_sensitive(S.phaseBtn, eq);
+  }
+  if (S.srCombo)   gtk_widget_set_sensitive(S.srCombo, have);
   if (S.fftCombo)  gtk_widget_set_sensitive(S.fftCombo, eq);
   if (S.qualCombo) gtk_widget_set_sensitive(S.qualCombo, eq);
+  if (S.phaseBtn)  gtk_widget_set_sensitive(S.phaseBtn, eq);
+  if (S.runBtn)    gtk_widget_set_sensitive(S.runBtn, have);
+  if (S.storeBtn)  gtk_widget_set_sensitive(S.storeBtn, have);
+  if (S.paramStack) {
+    // los spins de cada página solo tienen sentido con plugin
+    gtk_widget_set_sensitive(S.paramStack, have);
+  }
 }
 
 static void onModeToggled(GtkToggleButton *b, gpointer data) {
-  if (!S.graph) return;                          // evitar disparos durante la construcción
-  if (!gtk_toggle_button_get_active(b)) return;  // un radio nunca se desactiva solo
+  if (!S.graph) return;
+  if (!gtk_toggle_button_get_active(b)) return;
   S.mode = (Mode)(gintptr)data;
   applyEngineMode();
   syncControlSensitivity();
@@ -748,7 +1006,7 @@ static void onModeToggled(GtkToggleButton *b, gpointer data) {
 static void onLrToggled(GtkToggleButton *b, gpointer) {
   if (!S.graph) return;
   bool ms = GTK_WIDGET(b) == S.lrBtn[1] && gtk_toggle_button_get_active(b);
-  if (!ms && GTK_WIDGET(b) == S.lrBtn[1]) return;   // se desactivó M/S sin activar LR
+  if (!ms && GTK_WIDGET(b) == S.lrBtn[1]) return;
   S.lr = !ms;
   if (S.eng) S.eng->setMs(ms);
   gtk_widget_queue_draw(S.graph);
@@ -765,16 +1023,15 @@ static void onSrcToggled(GtkToggleButton *b, gpointer) {
 static void onSrChanged(GtkComboBox *c, gpointer) {
   if (!S.statusBar) return;
   gchar *t = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(c));
-  if (t) {
-    S.sampleRate = atof(t);
-    if (S.eq.f2 > S.sampleRate / 2.0) S.eq.f2 = S.sampleRate / 2.0;
-    if (S.thd.f2 > S.sampleRate / 2.0) S.thd.f2 = S.sampleRate / 2.0;
-    if (S.eng) S.eng->requestSampleRate(S.sampleRate);
-    char msg[128]; snprintf(msg, sizeof msg, "sample rate: %s Hz", t);
-    gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
-    gtk_widget_queue_draw(S.graph);
-    g_free(t);
-  }
+  if (!t) return;
+  S.sampleRate = atof(t);
+  if (S.eq.f2 > S.sampleRate / 2.0) S.eq.f2 = S.sampleRate / 2.0;
+  if (S.thd.f2 > S.sampleRate / 2.0) S.thd.f2 = S.sampleRate / 2.0;
+  if (S.eng) S.eng->requestSampleRate(S.sampleRate);
+  char msg[128]; snprintf(msg, sizeof msg, "muestreo: %s Hz", t);
+  setStatus(msg);
+  gtk_widget_queue_draw(S.graph);
+  g_free(t);
 }
 
 static void onRunToggled(GtkToggleButton *b, gpointer) {
@@ -792,11 +1049,8 @@ static void onFftChanged(GtkComboBox *c, gpointer) {
 
 static void onQualChanged(GtkComboBox *c, gpointer) {
   if (!S.eng) return;
-  int i = gtk_combo_box_get_active(GTK_COMBO_BOX(c));
-  // rápido: pocos puntos y pinta rápido; fino: más puntos y paso más pausado
-  if (i == 0)      { S.eng->setSweepSteps(64);  S.eng->setSweepPaceMs(10); }
-  else if (i == 1) { S.eng->setSweepSteps(160); S.eng->setSweepPaceMs(35); }
-  else             { S.eng->setSweepSteps(360); S.eng->setSweepPaceMs(60); }
+  (void)c;
+  applyQualFromCombo();
 }
 
 static void onPhaseToggled(GtkToggleButton *b, gpointer) {
@@ -825,11 +1079,20 @@ static gboolean tickPoll(gpointer) {
   return G_SOURCE_CONTINUE;
 }
 
-static void onWinRealize(GtkWidget *, gpointer) {
-  g_idle_add(doEmbedIdle, nullptr);
-}
-
 static void buildTopBar(GtkWidget *box) {
+  // --- cargar / expulsar plugin ---
+  S.openBtn = gtk_button_new_with_label("cargar plugin…");
+  g_signal_connect(S.openBtn, "clicked", G_CALLBACK(openPluginDialog), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.openBtn, FALSE, FALSE, 2);
+  S.ejectBtn = gtk_button_new_with_label("expulsar");
+  g_signal_connect(S.ejectBtn, "clicked", G_CALLBACK(ejectPlugin), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.ejectBtn, FALSE, FALSE, 2);
+  S.guiBtn = gtk_button_new_with_label("mostrar GUI");
+  g_signal_connect(S.guiBtn, "clicked", G_CALLBACK(showPluginGuiBtn), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.guiBtn, FALSE, FALSE, 2);
+
+  gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 6);
+
   // --- modos (grupo exclusivo) ---
   S.modeBtn[MODE_EQ]  = makeRadioBtn("EQ", nullptr, G_CALLBACK(onModeToggled), (gpointer)(gintptr)MODE_EQ);
   S.modeBtn[MODE_DYN] = makeRadioBtn("Dinámica", S.modeBtn[MODE_EQ], G_CALLBACK(onModeToggled), (gpointer)(gintptr)MODE_DYN);
@@ -840,7 +1103,7 @@ static void buildTopBar(GtkWidget *box) {
 
   gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 6);
 
-  // --- LR / M/S (grupo exclusivo) ---
+  // --- LR / M/S ---
   S.lrBtn[0] = makeRadioBtn("LR", nullptr, G_CALLBACK(onLrToggled), nullptr);
   S.lrBtn[1] = makeRadioBtn("M/S", S.lrBtn[0], G_CALLBACK(onLrToggled), nullptr);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(S.lrBtn[0]), TRUE);
@@ -849,16 +1112,16 @@ static void buildTopBar(GtkWidget *box) {
 
   // --- sample rate ---
   gtk_box_pack_start(GTK_BOX(box), gtk_label_new("muestreo:"), FALSE, FALSE, 4);
-  GtkWidget *srCombo = gtk_combo_box_text_new();
+  S.srCombo = gtk_combo_box_text_new();
   const char *srs[] = {"44100", "48000", "88200", "96000", "192000"};
-  for (auto s : srs) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(srCombo), s);
-  gtk_combo_box_set_active(GTK_COMBO_BOX(srCombo), 1);
-  g_signal_connect(srCombo, "changed", G_CALLBACK(onSrChanged), srCombo);
-  gtk_box_pack_start(GTK_BOX(box), srCombo, FALSE, FALSE, 2);
+  for (auto s : srs) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.srCombo), s);
+  gtk_combo_box_set_active(GTK_COMBO_BOX(S.srCombo), 1);
+  g_signal_connect(S.srCombo, "changed", G_CALLBACK(onSrChanged), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.srCombo, FALSE, FALSE, 2);
 
   gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 6);
 
-  // --- EQ: impulso / barrido (grupo exclusivo) + fase + FFT ---
+  // --- EQ: impulso / barrido + grados + calidad + FFT ---
   S.srcBtn[0] = makeRadioBtn("impulso", nullptr, G_CALLBACK(onSrcToggled), nullptr);
   S.srcBtn[1] = makeRadioBtn("barrido", S.srcBtn[0], G_CALLBACK(onSrcToggled), nullptr);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(S.srcBtn[0]), TRUE);
@@ -888,12 +1151,12 @@ static void buildTopBar(GtkWidget *box) {
   S.runBtn = gtk_toggle_button_new_with_label("▶ marcha");
   g_signal_connect(S.runBtn, "toggled", G_CALLBACK(onRunToggled), nullptr);
   gtk_box_pack_start(GTK_BOX(box), S.runBtn, FALSE, FALSE, 2);
-  GtkWidget *storeBtn = gtk_button_new_with_label("store");
-  g_signal_connect(storeBtn, "clicked", G_CALLBACK(onStoreClicked), nullptr);
-  gtk_box_pack_start(GTK_BOX(box), storeBtn, FALSE, FALSE, 2);
-  GtkWidget *clearBtn = gtk_button_new_with_label("clear");
-  g_signal_connect(clearBtn, "clicked", G_CALLBACK(onClearClicked), nullptr);
-  gtk_box_pack_start(GTK_BOX(box), clearBtn, FALSE, FALSE, 2);
+  S.storeBtn = gtk_button_new_with_label("store");
+  g_signal_connect(S.storeBtn, "clicked", G_CALLBACK(onStoreClicked), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.storeBtn, FALSE, FALSE, 2);
+  S.clearBtn = gtk_button_new_with_label("clear");
+  g_signal_connect(S.clearBtn, "clicked", G_CALLBACK(onClearClicked), nullptr);
+  gtk_box_pack_start(GTK_BOX(box), S.clearBtn, FALSE, FALSE, 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -904,20 +1167,7 @@ int main(int argc, char **argv) {
   gtk_init(&argc, &argv);
 
   resetView();
-  const char *path = argc > 1 ? argv[1] : "/home/dani/.clap/neve1073.clap";
-  std::string err;
-  if (!S.plugin.load(path, err)) {
-    fprintf(stderr, "ERROR: no se pudo cargar %s: %s\n", path, err.c_str());
-    return 1;
-  }
-  if (!S.plugin.activateAt(S.sampleRate, 16, 2048)) {
-    fprintf(stderr, "ERROR: activateAt\n");
-    return 1;
-  }
-  S.plugin.start();
-  S.eng = new Engine(S.plugin);
-  S.eng->start();
-  S.eng->setMode(MeasMode::EqImpulse);
+  const char *path = argc > 1 ? argv[1] : nullptr;
 
   S.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(S.win), "plugdoc");
@@ -935,20 +1185,12 @@ int main(int argc, char **argv) {
   GtkWidget *prow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
   gtk_box_pack_start(GTK_BOX(vbox), prow, FALSE, FALSE, 0);
   buildParamRow(prow);
-  pushThd();
-  pushDyn();
-  pushEq();
-  syncControlSensitivity();
-
-  GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-  gtk_box_pack_start(GTK_BOX(vbox), hbox, TRUE, TRUE, 0);
 
   S.graph = gtk_drawing_area_new();
   gtk_widget_set_hexpand(S.graph, TRUE);
   gtk_widget_set_vexpand(S.graph, TRUE);
-  // OJO: NO pedir GDK_SMOOTH_SCROLL_MASK. Bajo Mutter/XWayland la rueda llega
-  // como GDK_SCROLL_SMOOTH con delta_y = 0 (sin información de signo) y el zoom
-  // no enterarse. Sin esa máscara GDK entrega UP/DOWN discretos (botones 4/5).
+  // OJO: NO pedir GDK_SMOOTH_SCROLL_MASK (bajo Mutter/XWayland la rueda llegaría
+  // como SMOOTH con delta_y = 0). Con solo GDK_SCROLL_MASK llegan UP/DOWN.
   gtk_widget_add_events(S.graph, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK |
                                  GDK_POINTER_MOTION_MASK | GDK_SCROLL_MASK);
   g_signal_connect(S.graph, "draw", G_CALLBACK(onGraphDrawAll), nullptr);
@@ -956,30 +1198,19 @@ int main(int argc, char **argv) {
   g_signal_connect(S.graph, "button-press-event", G_CALLBACK(onGraphButton), nullptr);
   g_signal_connect(S.graph, "button-release-event", G_CALLBACK(onGraphButton), nullptr);
   g_signal_connect(S.graph, "motion-notify-event", G_CALLBACK(onGraphMotion), nullptr);
-  gtk_box_pack_start(GTK_BOX(hbox), S.graph, TRUE, TRUE, 2);
+  gtk_box_pack_start(GTK_BOX(vbox), S.graph, TRUE, TRUE, 2);
 
-  S.embedScroll = gtk_scrolled_window_new(nullptr, nullptr);
-  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(S.embedScroll),
-                                 GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-  // reservar tamaño real al panel: si no, la caja con hexpand del gráfico se
-  // lo come y el scrolled queda en una tira de ~40 px (error visto 24-nov)
-  gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(S.embedScroll), 224);
-  gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(S.embedScroll), 400);
-  gtk_widget_set_size_request(S.embedScroll, 230, 700);
-  S.embedArea = gtk_drawing_area_new();
-  gtk_widget_set_size_request(S.embedArea, 204, 819);
-  g_signal_connect(S.embedArea, "draw", G_CALLBACK(onEmbedDraw), nullptr);
-  gtk_container_add(GTK_CONTAINER(S.embedScroll), S.embedArea);
-  gtk_box_pack_start(GTK_BOX(hbox), S.embedScroll, FALSE, FALSE, 2);
-
-  S.statusBar = gtk_label_new(S.plugin.pluginName().c_str());
+  S.statusBar = gtk_label_new("Sin plugin cargado · pulsa «cargar plugin…»");
   gtk_label_set_xalign(GTK_LABEL(S.statusBar), 0.0);
   gtk_box_pack_start(GTK_BOX(vbox), S.statusBar, FALSE, FALSE, 2);
 
-  g_signal_connect(S.win, "realize", G_CALLBACK(onWinRealize), nullptr);
-
+  syncControlSensitivity();
   g_timeout_add(33, tickPoll, nullptr);
   gtk_widget_show_all(S.win);
+
+  // plugin por línea de órdenes (opcional): se carga con la UI ya montada
+  if (path && *path) loadPlugin(path);
+
   gtk_main();
 
   if (S.eng) { S.eng->stop(); delete S.eng; S.eng = nullptr; }
