@@ -73,11 +73,18 @@ Con parámetros (prueba de eventos host→plugin y re-activación):
 Espera: `param 0 pedido=40.000 leido=40.000 (+40.0 dB)`, `param 6 ... (300)`,
 salida saturada pero finita y por debajo del pico de entrada sin HPF.
 
-## Lanzar la GUI (a partir de m3)
+## Lanzar la GUI
 
 ```bash
-./build/plugdoc ~/Apolo/plugin/neve1073-clap/build/neve1073.clap
+./build/plugdoc                       # arranca SIN plugin (solo ventana de análisis)
+./build/plugdoc <plugin.clap>         # y carga ese plugin al arrancar
 ```
+
+Flujo normal: `cargar plugin…` → navegador (empieza en `~/.clap`, si no en
+`/opt/REAPER/Plugins/FX`; filtros CLAP/VST3/*.so) → la **GUI del plugin se abre en
+su propia ventana** (a la derecha, ajustada a su tamaño); cerrarla solo la oculta
+→ `mostrar GUI` la recupera. `expulsar` descarga el plugin y vuelve al estado
+inicial. Se puede cambiar de plugin en caliente sin reiniciar.
 
 Espera: ventana maximizada, botones EQ/Dinámica/THD (grupo exclusivo: la
 pestaña activa queda siempre marcada), LR/M/S y impulso/barrido igual, gráfico

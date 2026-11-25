@@ -116,6 +116,25 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   diálogo GNOME «Escritorio remoto — ¿Permitir interacción?» (el drag por esa
   vía no se puede probar sin compartir el escritorio): probar el drag con el
   usuario o con la herramienta CU normal.
+- [x] **m8.6 dos ventanas + carga en caliente** — 25-nov:
+  - La app arranca **sin plugin**: solo la ventana de análisis (controles
+    atenuados, mensaje «Sin plugin cargado»). La GUI del plugin va en **otra
+    ventana**, que se puede cerrar sin salir de la app.
+  - Botones nuevos: `cargar plugin…` (GtkFileChooser; filtros CLAP/VST3/*.so;
+    arranca en `~/.clap`, si no `/opt/REAPER/Plugins/FX`; recuerda el último dir),
+    `expulsar` (descarga y apaga todo) y `mostrar GUI` (recupera la ventana).
+  - **Recarga en caliente**: para motor → `unload()` → `load()` → `activate(sr)`
+    → `start()` → motor nuevo → re-aplica modo/nivel/FFT/calidad/M-S/grados.
+    Verificado: expulsar y recargar el 1073 → curva -3,5 dB otra vez, sin errores.
+  - La ventana del plugin se **encaja justa** a la GUI (corrección con signo del
+    allocation vs el tamaño pedido del plugin; si no queda franja gris) y se
+    coloca a la derecha; `gtk_window_present` para que al recargar no quede detrás
+    de la principal maximizada.
+  - Errores pagados: ocultar la ventana del plugin al recargar y no traerla
+    delante; `fitPluginWindow` solo crecía (nunca encogía) → franja gris.
+  - Nota: `/opt/REAPER/Plugins/FX/*.vst.so` son **VST2** (reatune, reaeq,
+    reacomp, reasynth…). Para medirlos hace falta un backend VST2 (SDK propio) —
+    apuntado en m9 junto a VST3.
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 
