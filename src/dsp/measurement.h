@@ -12,7 +12,7 @@
 #include <thread>
 #include <vector>
 
-#include "host/clap_host.h"
+#include "host/plugin_backend.h"
 
 namespace plugdoc {
 
@@ -34,7 +34,7 @@ struct Curves {
 
 class Engine {
 public:
-  explicit Engine(ClapPlugin &p) : plugin_(p) {}
+  explicit Engine(PluginBackend &p) : plugin_(p) {}
   ~Engine() { stop(); }
 
   void start();
@@ -65,7 +65,7 @@ private:
   void runThd();
   void runDyn();
 
-  ClapPlugin &plugin_;
+  PluginBackend &plugin_;
   std::thread th_;
   std::atomic<bool> quit_{false};
   std::atomic<bool> running_{false};

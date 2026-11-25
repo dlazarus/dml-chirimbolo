@@ -10,12 +10,17 @@ endif()
 # --- núcleo ---
 add_library(plugdoc_core STATIC
   src/host/clap_host.cpp
+  src/host/vst2_plugin.cpp
+  src/host/backend_factory.cpp
 )
 target_include_directories(plugdoc_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clap-include
 )
-target_link_libraries(plugdoc_core PUBLIC dl m pthread)
+# X11: el backend VST2 usa XQueryTree/XReparentWindow para la GUI
+find_package(X11 REQUIRED)
+target_link_libraries(plugdoc_core PUBLIC dl m pthread ${X11_LIBRARIES})
+target_include_directories(plugdoc_core PUBLIC ${X11_INCLUDE_DIR})
 
 # --- CLI de verificación (hito m2) ---
 find_package(PkgConfig REQUIRED)

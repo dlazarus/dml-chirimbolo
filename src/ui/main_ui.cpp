@@ -26,7 +26,7 @@
 #include <string>
 #include <memory>
 
-#include "host/clap_host.h"
+#include "host/plugin_backend.h"   // factory + interfaz común (CLAP/VST2/…)
 #include "dsp/measurement.h"
 
 using namespace plugdoc;
@@ -46,7 +46,7 @@ static const View DEF_THD = {20.0, 20000.0,  10.0, -90.0};
 static const double PHASE_TOP = 180.0, PHASE_BOT = -180.0;
 
 struct AppState {
-  ClapPlugin plugin;
+  std::unique_ptr<PluginBackend> be;   // backend elegido por extensión (.clap/.so/…)
   bool loaded = false;
   std::string path;                 // plugin cargado
   GtkWidget *win = nullptr;
@@ -600,30 +600,30 @@ static gboolean fitPluginWindow(gpointer) {
 
 static void embedPluginGui() {
   if (S.guiEmbedded || !S.loaded || !S.embedArea) return;
-  if (!S.plugin.guiSupportsX11(false)) {
+  if (!S.be->guiSupportsX11(false)) {
     gtk_label_set_text(GTK_LABEL(S.statusBar), "El plugin no ofrece GUI x11 embebible");
     return;
   }
-  if (!S.plugin.guiCreate(false)) {
+  if (!S.be->guiCreate(false)) {
     gtk_label_set_text(GTK_LABEL(S.statusBar), "gui.create(x11) falló");
     return;
   }
   GdkWindow *gw = gtk_widget_get_window(S.embedArea);
   if (!gw) { gtk_label_set_text(GTK_LABEL(S.statusBar), "panel sin GdkWindow"); return; }
   Window xid = gdk_x11_window_get_xid(gw);
-  if (!S.plugin.guiAttachX11((uint64_t)xid)) {
+  if (!S.be->guiAttachX11((uint64_t)xid)) {
     gtk_label_set_text(GTK_LABEL(S.statusBar), "set_parent(x11) falló");
-    S.plugin.guiDestroy();
+    S.be->guiDestroy();
     return;
   }
-  if (S.plugin.guiGetSize(S.guiW, S.guiH)) {
+  if (S.be->guiGetSize(S.guiW, S.guiH)) {
     gtk_widget_set_size_request(S.embedArea, (int)S.guiW, (int)S.guiH);
     // el tamaño de la ventana lo corrige fitPluginWindow (descuenta decorations)
   } else {
     S.guiW = 300; S.guiH = 400;
     gtk_widget_set_size_request(S.embedArea, 300, 400);
   }
-  if (S.plugin.guiShow()) {
+  if (S.be->guiShow()) {
     S.guiEmbedded = true;
     GtkAdjustment *ha = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(S.embedScroll));
     GtkAdjustment *va = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(S.embedScroll));
@@ -631,10 +631,10 @@ static void embedPluginGui() {
     if (va) gtk_adjustment_set_value(va, 0);
     char msg[512];
     snprintf(msg, sizeof msg, "%s (%s) — GUI incrustada %ux%u",
-             S.plugin.pluginName().c_str(), S.plugin.pluginId().c_str(), S.guiW, S.guiH);
+             S.be->pluginName().c_str(), S.be->pluginId().c_str(), S.guiW, S.guiH);
     gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
     if (S.plugWin) {
-      char t[256]; snprintf(t, sizeof t, "plugdoc · %s", S.plugin.pluginName().c_str());
+      char t[256]; snprintf(t, sizeof t, "plugdoc · %s", S.be->pluginName().c_str());
       gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
       fitPluginWindow(nullptr);          // primer ajuste
       g_timeout_add(250, fitPluginWindow, nullptr);  // y uno tras repartir tamaño
@@ -714,7 +714,7 @@ static void setStatus(const char *msg) {
 
 static void unloadPlugin() {
   if (S.eng) { S.eng->stop(); delete S.eng; S.eng = nullptr; }
-  S.plugin.unload();
+  if (S.be) { S.be->unload(); S.be.reset(); }
   S.loaded = false;
   S.guiEmbedded = false;
   S.stored.reset();
@@ -732,13 +732,22 @@ static void unloadPlugin() {
 // Carga (o recarga) un plugin. Devuelve false con el motivo en setStatus.
 static bool loadPlugin(const std::string &path) {
   if (S.eng) { S.eng->stop(); delete S.eng; S.eng = nullptr; }
-  if (S.loaded) S.plugin.unload();
+  if (S.be) S.be->unload();
+  S.be.reset();
   S.stored.reset();
   S.cur = Curves();
   S.guiEmbedded = false;
 
   std::string err;
-  if (!S.plugin.load(path, err)) {
+  S.be = makeBackend(path, err);
+  if (!S.be) {
+    char msg[600];
+    snprintf(msg, sizeof msg, "No hay backend para %s: %s", path.c_str(), err.c_str());
+    setStatus(msg); S.loaded = false; syncControlSensitivity();
+    gtk_widget_queue_draw(S.graph);
+    return false;
+  }
+  if (!S.be->load(path, err)) {
     char msg[600];
     snprintf(msg, sizeof msg, "No se pudo cargar %s: %s", path.c_str(), err.c_str());
     setStatus(msg);
@@ -748,20 +757,20 @@ static bool loadPlugin(const std::string &path) {
     gtk_widget_queue_draw(S.graph);
     return false;
   }
-  if (!S.plugin.activateAt(S.sampleRate, 16, 2048)) {
+  if (!S.be->activateAt(S.sampleRate, 16, 2048)) {
     setStatus("activate() falló (¿sample rate o formato no soportado?)");
-    S.plugin.unload();
+    S.be->unload(); S.be.reset();
     S.loaded = false;
     syncControlSensitivity();
     gtk_widget_queue_draw(S.graph);
     return false;
   }
-  S.plugin.start();
+  S.be->start();
   S.loaded = true;
   S.path = path;
 
-  // motor nuevo, apuntando al plugin nuevo
-  S.eng = new Engine(S.plugin);
+  // motor nuevo, apuntando al backend nuevo
+  S.eng = new Engine(*S.be);
   S.eng->start();
   applyEngineMode();
   pushThd(); pushDyn(); pushEq();
@@ -782,14 +791,14 @@ static bool loadPlugin(const std::string &path) {
 
   char msg[600];
   snprintf(msg, sizeof msg, "%s (%s) · %u in / %u out · %zu params · sin medir",
-           S.plugin.pluginName().c_str(), S.plugin.pluginId().c_str(),
-           S.plugin.audioInputs(), S.plugin.audioOutputs(), S.plugin.params().size());
+           S.be->pluginName().c_str(), S.be->pluginId().c_str(),
+           S.be->audioInputs(), S.be->audioOutputs(), S.be->params().size());
   setStatus(msg);
 
   // GUI en su propia ventana
-  if (S.plugin.guiSupportsX11(false)) showPluginWindow();
+  if (S.be->guiSupportsX11(false)) showPluginWindow();
   else if (S.plugWin) {
-    snprintf(msg, sizeof msg, "%s — sin GUI embebible", S.plugin.pluginName().c_str());
+    snprintf(msg, sizeof msg, "%s — sin GUI embebible", S.be->pluginName().c_str());
     setStatus(msg);
   }
   gtk_widget_queue_draw(S.graph);
@@ -801,7 +810,7 @@ static bool loadPlugin(const std::string &path) {
 // incrusta ahora.
 static void showPluginGuiBtn(GtkButton *, gpointer) {
   if (!S.loaded) return;
-  if (!S.plugin.guiSupportsX11(false)) { setStatus("este plugin no ofrece GUI embebible"); return; }
+  if (!S.be->guiSupportsX11(false)) { setStatus("este plugin no ofrece GUI embebible"); return; }
   showPluginWindow();
   gtk_window_present(GTK_WINDOW(S.plugWin));
   if (!S.guiEmbedded) { embedTries = 0; g_idle_add(doEmbedIdle, nullptr); }
@@ -1214,8 +1223,6 @@ int main(int argc, char **argv) {
   gtk_main();
 
   if (S.eng) { S.eng->stop(); delete S.eng; S.eng = nullptr; }
-  S.plugin.stop();
-  S.plugin.deactivate();
-  S.plugin.unload();
+  if (S.be) { S.be->stop(); S.be->deactivate(); S.be->unload(); S.be.reset(); }
   return 0;
 }

@@ -20,85 +20,73 @@
 #include <clap/ext/state.h>
 #include <clap/ext/latency.h>
 
+#include "host/plugin_backend.h"
+
 namespace plugdoc {
 
-struct ParamInfo {
-  uint32_t    id     = 0;
-  std::string name;
-  std::string unit;
-  double      min    = 0;
-  double      max    = 1;
-  double      def    = 0;
-  bool        discrete = false;
-  bool        automatable = true;
-};
-
-struct ParamEvent {           // evento param_value (en ambas direcciones)
-  uint32_t id;
-  double   value;
-};
-
 // Host+plugin CLAP: una instancia por plugin cargado.
-class ClapPlugin {
+// Implementa PluginBackend (valores de parámetro NORMALIZADOS 0..1, como CLAP).
+class ClapPlugin : public PluginBackend {
 public:
   ClapPlugin() = default;
-  ~ClapPlugin() { unload(); }
+  ~ClapPlugin() override { unload(); }
   ClapPlugin(const ClapPlugin &) = delete;
   ClapPlugin &operator=(const ClapPlugin &) = delete;
 
   // Carga el .clap, crea la primera plugin del factory y hace plugin->init().
-  bool load(const std::string &path, std::string &err);
-  void unload();
+  bool load(const std::string &path, std::string &err) override;
+  void unload() override;
 
-  bool isLoaded() const { return plugin_ != nullptr; }
+  bool isLoaded() const override { return plugin_ != nullptr; }
 
   // --- metadatos ---
-  std::string pluginName() const;
-  std::string pluginId() const;
-  std::string vendor() const;
+  const char *backendName() const override { return "CLAP"; }
+  std::string pluginName() const override;
+  std::string pluginId() const override;
+  std::string vendor() const override;
 
   // --- activación / proceso ---
-  // deactivate + set_sample_rate + set_block_size + activate (+start si tab)
-  bool activateAt(double sampleRate, uint32_t minFrames, uint32_t maxFrames);
-  bool start();
-  void stop();
-  void reset();               // reset de DSP (filtros/estado)
-  void deactivate();
-  bool isActive() const { return active_; }
-  double sampleRate() const { return sampleRate_; }
+  // deactivate + activate(sample_rate, block) (+start si tab)
+  bool activateAt(double sampleRate, uint32_t minFrames, uint32_t maxFrames) override;
+  bool start() override;
+  void stop() override;
+  void reset() override;               // reset de DSP (filtros/estado)
+  void deactivate() override;
+  bool isActive() const override { return active_; }
+  double sampleRate() const override { return sampleRate_; }
 
-  uint32_t audioInputs() const  { return inPorts_; }
-  uint32_t audioOutputs() const { return outPorts_; }
-  uint32_t channelsIn() const   { return inCh_; }
-  uint32_t channelsOut() const  { return outCh_; }
-  uint32_t latency() const;
+  uint32_t audioInputs() const override  { return inPorts_; }
+  uint32_t audioOutputs() const override { return outPorts_; }
+  uint32_t channelsIn() const override   { return inCh_; }
+  uint32_t channelsOut() const override  { return outCh_; }
+  uint32_t latency() const override;
 
   // Procesa un bloque. in/out son punteros a canales (el host usa inCh_/outCh_;
   // el llamador debe dar al menos esos punteros). Aplica antes los param values
   // encolados. frames debe estar en [minFrames,maxFrames] de activateAt.
-  void process(float *const *inCh, float *const *outCh, uint32_t frames);
+  void process(float *const *inCh, float *const *outCh, uint32_t frames) override;
 
   // --- parámetros ---
-  const std::vector<ParamInfo> &params() const { return params_; }
-  double getParam(uint32_t id);
-  void   queueParam(uint32_t id, double value);   // aplicado en próximo process
-  std::string paramText(uint32_t id, double v);   // value_to_text del plugin
+  const std::vector<ParamInfo> &params() const override { return params_; }
+  double getParam(uint32_t id) override;
+  void   queueParam(uint32_t id, double value) override;  // aplicado en próximo process
+  std::string paramText(uint32_t id, double v) override;  // value_to_text del plugin
   // Drena eventos que el plugin emitió (arrastre de knobs en su GUI, etc.)
-  std::vector<ParamEvent> drainPluginEvents();
+  std::vector<ParamEvent> drainPluginEvents() override;
 
   // --- estado (save/load en memoria) ---
-  bool saveState(std::string &out);
-  bool loadState(const std::string &in);
+  bool saveState(std::string &out) override;
+  bool loadState(const std::string &in) override;
 
   // --- GUI (x11 embebida) ---
-  bool guiSupportsX11(bool floating = false) const;
-  bool guiCreate(bool floating = false);
-  bool guiAttachX11(uint64_t parentWindowXid);
-  bool guiGetSize(uint32_t &w, uint32_t &h) const;
-  bool guiShow();
-  bool guiHide();
-  void guiDestroy();
-  bool guiCreated() const { return guiCreated_; }
+  bool guiSupportsX11(bool floating = false) const override;
+  bool guiCreate(bool floating = false) override;
+  bool guiAttachX11(uint64_t parentWindowXid) override;
+  bool guiGetSize(uint32_t &w, uint32_t &h) const override;
+  bool guiShow() override;
+  bool guiHide() override;
+  void guiDestroy() override;
+  bool guiCreated() const override { return guiCreated_; }
 
   const clap_plugin_t *raw() const { return plugin_; }
 

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // plugdoc — Copyright (C) 2026 Dani
 
-// plugdoc — verificación CLI del host CLAP (hito m2)
-//   plugdoc-cli <plugin.clap> [--sr 48000] [--list]
+// plugdoc — verificación CLI del host (m2) + medidas headless
+//   plugdoc-cli <plugin> [--sr 48000] [--param id=val]
+// El backend se elige por extensión: .clap → CLAP, .so/.vst → VST2.
+#include "../host/plugin_backend.h"
 #include "../host/clap_host.h"
 #include "../dsp/measurement.h"
 
@@ -29,11 +31,13 @@ int main(int argc, char **argv) {
   }
   if (!path) { fprintf(stderr, "uso: plugdoc-cli <plugin.clap> [--sr 48000]\n"); return 2; }
 
-  ClapPlugin p;
   std::string err;
+  auto backend = makeBackend(path, err);
+  if (!backend) { fprintf(stderr, "ERROR backend: %s\n", err.c_str()); return 1; }
+  PluginBackend &p = *backend;
   if (!p.load(path, err)) { fprintf(stderr, "ERROR carga: %s\n", err.c_str()); return 1; }
 
-  printf("== plugdoc-cli: host CLAP ==\n");
+  printf("== plugdoc-cli: host %s ==\n", p.backendName());
   printf("plugin   : %s\n", p.pluginName().c_str());
   printf("id       : %s\n", p.pluginId().c_str());
   printf("vendor   : %s\n", p.vendor().c_str());
