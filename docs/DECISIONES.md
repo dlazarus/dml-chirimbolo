@@ -1,6 +1,6 @@
-# Plugómetro — DECISIONES
+# Chirimbolo — DECISIONES
 
-- **Nombre**: `Plugómetro` (el usuario elige; provisional).
+- **Nombre**: `Chirimbolo` (el usuario elige; provisional).
 - **Idioma UI**: español.
 - **Lenguaje/stack**: C++17. UI **GTK3 + Cairo**. Backend gráfico: Cairo sobre
   GtkDrawingArea (grid log-Hz/dB y tiempo/amplitud dibujados a mano).

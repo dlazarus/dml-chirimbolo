@@ -1,4 +1,4 @@
-# Plugómetro
+# Chirimbolo
 
 > [!WARNING]
 > **Proyecto en desarrollo (preview).** El motor y la GUI funcionan, pero está
@@ -9,7 +9,7 @@
 > [!NOTE]
 > **Nota del autor:** no sé programar. Esta app está hecha íntegramente con *vibe coding* (la escriben agentes de IA bajo mi dirección, y yo la uso y pruebo). Tampoco soy un experto en GitHub: tenlo en cuenta al leer el código; si abres un issue y tardo en responder, no es desidia — estoy aprendiendo.
 
-**Plugómetro** es una app **Linux** para **medir el comportamiento de plugins de audio sin DAW**:
+**Chirimbolo** es una app **Linux** para **medir el comportamiento de plugins de audio sin DAW**:
 carga el plugin en un motor offline (más rápido que tiempo real) y dibuja sus curvas — respuesta
 en frecuencia, distorsión, dinámica — con la **GUI del plugin incrustada** para mover sus mandos
 mientras se barre el espectro.
@@ -17,9 +17,9 @@ mientras se barre el espectro.
 Reimplementación independiente, para Linux, de la idea de **DDMF Plugin Doctor** (sin código ni
 datos de DDMF; la metodología documentada está en [`docs/METODOLOGIA.md`](docs/METODOLOGIA.md)).
 
-![Plugómetro midiendo un plugin con su GUI incrustada](docs/screenshot.png)
+![Chirimbolo midiendo un plugin con su GUI incrustada](docs/screenshot.png)
 
-*La captura: Plugómetro barriendo la respuesta de un previo/EQ (DML 1073) con la GUI del plugin
+*La captura: Chirimbolo barriendo la respuesta de un previo/EQ (DML 1073) con la GUI del plugin
 incrustada a la derecha (en la captura la app aún se llamaba "plugdoc", el nombre antiguo).*
 
 ## Qué hace hoy
@@ -33,7 +33,7 @@ incrustada a la derecha (en la captura la app aún se llamaba "plugdoc", el nomb
 - **Enrutado**: LR y **M/S real**, con pre-énfasis por tramo y hot-swap de sample rate.
 - **GUI GTK3** (backend X11, va bien bajo XWayland): pestañas EQ/Dinámica/THD, zoom con
   ctrl+rueda, dos ventanas (app + plugin) y **carga en caliente** (arranca sin plugin).
-- **CLI de verificación** (`plugometro-cli`): cordura de carga, lista de parámetros, rms/pico de
+- **CLI de verificación** (`chirimbolo-cli`): cordura de carga, lista de parámetros, rms/pico de
   una senal de prueba — útil como test en cada build.
 
 ## Compilar
@@ -42,8 +42,8 @@ Dependencias (Arch): `cmake gcc pkg-config fftw3 gtk3 libx11`
 (Debian/Ubuntu: `cmake build-essential libfftw3-dev libgtk-3-dev libx11-dev`).
 
 ```bash
-./build.sh              # → build/plugometro (GUI) y build/plugometro-cli
-./build/plugometro      # arranca sin plugin: "cargar plugin…" acepta .clap / .dll(VST2 x86)
+./build.sh              # → build/chirimbolo (GUI) y build/chirimbolo-cli
+./build/chirimbolo      # arranca sin plugin: "cargar plugin…" acepta .clap / .dll(VST2 x86)
 ```
 
 `build.sh` clona las cabeceras CLAP 1.2.9 en `third_party/clap-include` si faltan.
@@ -51,7 +51,7 @@ Dependencias (Arch): `cmake gcc pkg-config fftw3 gtk3 libx11`
 Prueba rápida por consola (con cualquier `.clap` a mano):
 
 ```bash
-./build/plugometro-cli ruta/algun.clap --param 8=1 --sr 48000
+./build/chirimbolo-cli ruta/algun.clap --param 8=1 --sr 48000
 ```
 
 ## Documentación
@@ -64,6 +64,6 @@ Prueba rápida por consola (con cualquier `.clap` a mano):
 ## Licencia y marcas
 
 - Código: **GPL-3.0-or-later** (ver `LICENSE`).
-- Plugómetro es un proyecto **independiente y no afiliado**. Está *inspirado* en **Plugin Doctor**
+- Chirimbolo es un proyecto **independiente y no afiliado**. Está *inspirado* en **Plugin Doctor**
   de **DDMF**, que es marca de su propietario; no usa código, assets ni datos de DDMF, y la
   metodología está reimplementada desde cero.

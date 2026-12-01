@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
 #include "clap_host.h"
 
@@ -10,7 +10,7 @@
 #include <clap/stream.h>
 #include <clap/factory/plugin-factory.h>
 
-namespace plugometro {
+namespace chirimbolo {
 
 // ---------------- host ----------------
 
@@ -75,7 +75,7 @@ bool ClapPlugin::load(const std::string &path, std::string &err) {
   host_ = clap_host_t{};
   host_.clap_version = CLAP_VERSION;
   host_.host_data = this;
-  host_.name = "plugometro";
+  host_.name = "chirimbolo";
   host_.vendor = "Apolo";
   host_.url = "";
   host_.version = "0.1";
@@ -340,4 +340,4 @@ bool ClapPlugin::guiShow() { return guiX_ && guiCreated_ && guiX_->show(plugin_)
 bool ClapPlugin::guiHide() { return guiX_ && guiCreated_ && guiX_->hide(plugin_); }
 void ClapPlugin::guiDestroy() { if (guiX_ && guiCreated_ && plugin_) { guiX_->destroy(plugin_); guiCreated_ = false; } }
 
-}  // namespace plugometro
+}  // namespace chirimbolo

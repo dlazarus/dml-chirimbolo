@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
-// plugometro — UI GTK3 (backend X11)
+// chirimbolo — UI GTK3 (backend X11)
 //
 // Dos ventanas:
 //   - principal: controles + gráfico de análisis (siempre visible; arranca SIN
@@ -29,7 +29,7 @@
 #include "host/plugin_backend.h"   // factory + interfaz común (CLAP/VST2/…)
 #include "dsp/measurement.h"
 
-using namespace plugometro;
+using namespace chirimbolo;
 
 // ---------------------------------------------------------------------------
 // estado global de la app
@@ -458,7 +458,7 @@ static gboolean onGraphDrawAll(GtkWidget *area, cairo_t *cr, gpointer d) {
 // eventos de zoom
 // ---------------------------------------------------------------------------
 static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
-  if (getenv("PLUGDOC_DEBUG"))
+  if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[scroll] dir=%d delta_y=%+g state=0x%x ctrl=%d\n",
             (int)ev->direction, ev->delta_y, (unsigned)ev->state,
             (ev->state & GDK_CONTROL_MASK) ? 1 : 0);
@@ -494,7 +494,7 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
     v.dbBot = vc + (v.dbBot - vc) * k;
   }
   clampView(v);
-  if (getenv("PLUGDOC_DEBUG"))
+  if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[zoom] dir=%d delta_y=%g steps=%+g -> f=[%.1f,%.1f] db=[%+.1f,%+.1f]\n",
             (int)ev->direction, ev->delta_y, steps, v.f1, v.f2, v.dbTop, v.dbBot);
   gtk_widget_queue_draw(S.graph);
@@ -502,7 +502,7 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
 }
 
 static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
-  if (getenv("PLUGDOC_DEBUG"))
+  if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[button] type=%d button=%d x=%.0f y=%.0f state=0x%x\n",
             (int)ev->type, (int)ev->button, ev->x, ev->y, (unsigned)ev->state);
   if (!S.loaded || S.mode == MODE_DYN) return FALSE;
@@ -532,7 +532,7 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
       }
     }
     clampView(v);
-    if (getenv("PLUGDOC_DEBUG"))
+    if (getenv("CHIRIMBOLO_DEBUG"))
       fprintf(stderr, "[zoom-rect] dx=%+.0f dy=%+.0f -> f=[%.1f,%.1f] db=[%+.1f,%+.1f]\n",
               dx, dy, v.f1, v.f2, v.dbTop, v.dbBot);
     gtk_widget_queue_draw(area);
@@ -543,7 +543,7 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
 
 static gboolean onGraphMotion(GtkWidget *area, GdkEventMotion *ev, gpointer) {
   static double lastDbg = 0;
-  if (getenv("PLUGDOC_DEBUG") && ev->time - lastDbg > 300) {
+  if (getenv("CHIRIMBOLO_DEBUG") && ev->time - lastDbg > 300) {
     lastDbg = ev->time;
     fprintf(stderr, "[motion] x=%.0f y=%.0f state=0x%x dragging=%d\n",
             ev->x, ev->y, (unsigned)ev->state, S.dragging ? 1 : 0);
@@ -634,7 +634,7 @@ static void embedPluginGui() {
              S.be->pluginName().c_str(), S.be->pluginId().c_str(), S.guiW, S.guiH);
     gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
     if (S.plugWin) {
-      char t[256]; snprintf(t, sizeof t, "Plugómetro · %s", S.be->pluginName().c_str());
+      char t[256]; snprintf(t, sizeof t, "Chirimbolo · %s", S.be->pluginName().c_str());
       gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
       fitPluginWindow(nullptr);          // primer ajuste
       g_timeout_add(250, fitPluginWindow, nullptr);  // y uno tras repartir tamaño
@@ -667,7 +667,7 @@ static gboolean onPlugWinDelete(GtkWidget *w, GdkEvent *, gpointer) {
 static void createPluginWindow() {
   if (S.plugWin) return;
   S.plugWin = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(S.plugWin), "Plugómetro · plugin");
+  gtk_window_set_title(GTK_WINDOW(S.plugWin), "Chirimbolo · plugin");
   gtk_window_set_resizable(GTK_WINDOW(S.plugWin), TRUE);
   gtk_window_set_default_size(GTK_WINDOW(S.plugWin), 320, 640);
   g_signal_connect(S.plugWin, "delete-event", G_CALLBACK(onPlugWinDelete), nullptr);
@@ -721,7 +721,7 @@ static void unloadPlugin() {
   S.cur = Curves();
   if (S.plugWin) {
     gtk_widget_hide(S.plugWin);
-    char t[256]; snprintf(t, sizeof t, "Plugómetro · plugin");
+    char t[256]; snprintf(t, sizeof t, "Chirimbolo · plugin");
     gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
   }
   if (S.embedArea) gtk_widget_queue_draw(S.embedArea);
@@ -1179,7 +1179,7 @@ int main(int argc, char **argv) {
   const char *path = argc > 1 ? argv[1] : nullptr;
 
   S.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(S.win), "Plugómetro");
+  gtk_window_set_title(GTK_WINDOW(S.win), "Chirimbolo");
   gtk_window_set_default_size(GTK_WINDOW(S.win), 1280, 860);
   gtk_window_maximize(GTK_WINDOW(S.win));
   g_signal_connect(S.win, "destroy", G_CALLBACK(gtk_main_quit), nullptr);

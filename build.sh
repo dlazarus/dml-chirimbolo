@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# plugometro — construir
-#   ./build.sh            -> build/plugometro-cli + build/plugometro (si hay UI)
+# chirimbolo — construir
+#   ./build.sh            -> build/chirimbolo-cli + build/chirimbolo (si hay UI)
 set -euo pipefail
 cd "$(dirname "$0")"
 

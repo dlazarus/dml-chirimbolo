@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
-// plugometro — motor de medición en hilo (offline, más rápido que real)
+// chirimbolo — motor de medición en hilo (offline, más rápido que real)
 // EQ por impulso (H(f)=FFT(out)/FFT(impulso)) y EQ por barrido por puntos
 // coherentes (f exacta en bin de la ventana → módulo y fase sin ventana).
 // THD y Dinámica: m6/m7.
@@ -14,7 +14,7 @@
 
 #include "host/plugin_backend.h"
 
-namespace plugometro {
+namespace chirimbolo {
 
 enum class MeasMode { EqImpulse, EqSweep, Thd, Dyn };
 
@@ -90,4 +90,4 @@ private:
   uint64_t serial_ = 0;
 };
 
-}  // namespace plugometro
+}  // namespace chirimbolo

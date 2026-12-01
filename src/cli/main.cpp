@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
-// plugometro — verificación CLI del host (m2) + medidas headless
-//   plugometro-cli <plugin> [--sr 48000] [--param id=val]
+// chirimbolo — verificación CLI del host (m2) + medidas headless
+//   chirimbolo-cli <plugin> [--sr 48000] [--param id=val]
 // El backend se elige por extensión: .clap → CLAP, .so/.vst → VST2.
 #include "../host/plugin_backend.h"
 #include "../host/clap_host.h"
@@ -16,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-using namespace plugometro;
+using namespace chirimbolo;
 
 int main(int argc, char **argv) {
   const char *path = nullptr;
@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
       if (sscanf(argv[++i], "%u=%lf", &id, &v) == 2) pset.push_back({id, v});
     } else path = argv[i];
   }
-  if (!path) { fprintf(stderr, "uso: plugometro-cli <plugin.clap> [--sr 48000]\n"); return 2; }
+  if (!path) { fprintf(stderr, "uso: chirimbolo-cli <plugin.clap> [--sr 48000]\n"); return 2; }
 
   std::string err;
   auto backend = makeBackend(path, err);
@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
   PluginBackend &p = *backend;
   if (!p.load(path, err)) { fprintf(stderr, "ERROR carga: %s\n", err.c_str()); return 1; }
 
-  printf("== plugometro-cli: host %s ==\n", p.backendName());
+  printf("== chirimbolo-cli: host %s ==\n", p.backendName());
   printf("plugin   : %s\n", p.pluginName().c_str());
   printf("id       : %s\n", p.pluginId().c_str());
   printf("vendor   : %s\n", p.vendor().c_str());
@@ -87,16 +87,16 @@ int main(int argc, char **argv) {
   printf("salida finita: %s\n", finite ? "sí" : "NO");
 
   // ------- medidas de motor (verificación headless m6/m7) -------
-  std::string meas = getenv("PLUGDOC_MEASURE") ? getenv("PLUGDOC_MEASURE") : "";
+  std::string meas = getenv("CHIRIMBOLO_MEASURE") ? getenv("CHIRIMBOLO_MEASURE") : "";
   if (!meas.empty()) {
     p.stop(); p.deactivate(); p.activateAt(sr, 16, 2048); p.start();
     Engine e(p);
     e.start();
     if (meas == "thd") {
-      double f = getenv("PLUGDOC_THD_F") ? atof(getenv("PLUGDOC_THD_F")) : 1000.0;
-      double db = getenv("PLUGDOC_THD_DB") ? atof(getenv("PLUGDOC_THD_DB")) : 0.0;
-      int nh = getenv("PLUGDOC_THD_NH") ? atoi(getenv("PLUGDOC_THD_NH")) : 6;
-      if (getenv("PLUGDOC_MS")) e.setMs(true);
+      double f = getenv("CHIRIMBOLO_THD_F") ? atof(getenv("CHIRIMBOLO_THD_F")) : 1000.0;
+      double db = getenv("CHIRIMBOLO_THD_DB") ? atof(getenv("CHIRIMBOLO_THD_DB")) : 0.0;
+      int nh = getenv("CHIRIMBOLO_THD_NH") ? atoi(getenv("CHIRIMBOLO_THD_NH")) : 6;
+      if (getenv("CHIRIMBOLO_MS")) e.setMs(true);
       e.setMode(MeasMode::Thd);
       e.setThd(f, db, nh);
       e.setRunning(true);
@@ -106,12 +106,12 @@ int main(int argc, char **argv) {
       for (size_t i = 0; i < c.marks.size(); ++i)
         printf("  marca %s @ %.0f Hz\n", c.markLabels[i].c_str(), c.marks[i]);
     } else if (meas == "eq" || meas == "sweep") {
-      double hf = getenv("PLUGDOC_HF") ? atof(getenv("PLUGDOC_HF")) : 0.0;
+      double hf = getenv("CHIRIMBOLO_HF") ? atof(getenv("CHIRIMBOLO_HF")) : 0.0;
       if (hf != 0.0) p.queueParam(1, hf);  // HF shelf 10 kHz
       bool sw = (meas == "sweep");
-      if (getenv("PLUGDOC_MS")) e.setMs(true);
-      if (const char *v = getenv("PLUGDOC_IMP_DB")) e.setImpulseDb(atof(v));
-      int steps = getenv("PLUGDOC_SWEEP_STEPS") ? atoi(getenv("PLUGDOC_SWEEP_STEPS")) : 160;
+      if (getenv("CHIRIMBOLO_MS")) e.setMs(true);
+      if (const char *v = getenv("CHIRIMBOLO_IMP_DB")) e.setImpulseDb(atof(v));
+      int steps = getenv("CHIRIMBOLO_SWEEP_STEPS") ? atoi(getenv("CHIRIMBOLO_SWEEP_STEPS")) : 160;
       e.setSweepSteps(steps);
       e.setSweepPaceMs(0);            // headless: sin pausa, lo más rápido
       e.setMode(sw ? MeasMode::EqSweep : MeasMode::EqImpulse);
@@ -147,8 +147,8 @@ int main(int argc, char **argv) {
       }
     } else if (meas == "dyn") {
       double db[3] = {0.0, 0.0, -20.0}, du[3] = {0.0, 1.0, 4.0};
-      if (const char *p = getenv("PLUGDOC_PRE_DB")) { db[0] = atof(p); du[0] = 0.5; }
-      if (getenv("PLUGDOC_MS")) e.setMs(true);
+      if (const char *p = getenv("CHIRIMBOLO_PRE_DB")) { db[0] = atof(p); du[0] = 0.5; }
+      if (getenv("CHIRIMBOLO_MS")) e.setMs(true);
       e.setMode(MeasMode::Dyn);
       e.setDyn(1000.0, db, du);
       e.setRunning(true);

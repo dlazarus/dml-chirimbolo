@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
-// plugometro — envoltorio FFTW3f (real -> compleja)
+// chirimbolo — envoltorio FFTW3f (real -> compleja)
 #pragma once
 #include <fftw3.h>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <vector>
 #include <cstdint>
 
-namespace plugometro {
+namespace chirimbolo {
 
 class RealFft {
 public:
@@ -48,4 +48,4 @@ inline std::vector<float> makeHann(uint32_t n) {
   return w;
 }
 
-}  // namespace plugometro
+}  // namespace chirimbolo

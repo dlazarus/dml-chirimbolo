@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
 // Factory de backends por extensión de archivo (m9).
 #include "host/plugin_backend.h"
@@ -10,7 +10,7 @@
 #include <cctype>
 #include <cstring>
 
-namespace plugometro {
+namespace chirimbolo {
 
 static bool endsWith(const std::string &s, const char *suf) {
   size_t n = std::strlen(suf);
@@ -39,4 +39,4 @@ std::unique_ptr<PluginBackend> makeBackend(const std::string &path, std::string 
   return nullptr;
 }
 
-}  // namespace plugometro
+}  // namespace chirimbolo

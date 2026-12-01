@@ -207,7 +207,7 @@ enum {
 
 #endif
 
-/* Añadido para plugometro (host): rect del editor y precisiones de proceso */
+/* Añadido para chirimbolo (host): rect del editor y precisiones de proceso */
 typedef struct VstRect {
     int16_t top, left, bottom, right;
 } VstRect;

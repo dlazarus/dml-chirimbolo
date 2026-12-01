@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
 #include "measurement.h"
 #include "dsp/fft.h"
@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace plugometro {
+namespace chirimbolo {
 
 static double db2lin(double db) { return std::pow(10.0, db / 20.0); }
 
@@ -523,7 +523,7 @@ void Engine::runDyn() {
         double t0 = segStart[nseg - 2], t1 = segStart[nseg - 1], tEnd = totalS;
         double endStrong = envOut[std::min<uint32_t>((uint32_t)(t1 * envRate) - 1, nEnv - 1)];
         double endWeak   = envOut[std::min<uint32_t>(eIdx - 1, nEnv - 1)];  // último relleno
-        if (getenv("PLUGDOC_DEBUG")) fprintf(stderr, "[dyn] nseg=%d nEnv=%u eIdx=%u t0=%.2f t1=%.2f endS=%.4f endW=%.4f\n", nseg, nEnv, eIdx, t0, t1, endStrong, endWeak);
+        if (getenv("CHIRIMBOLO_DEBUG")) fprintf(stderr, "[dyn] nseg=%d nEnv=%u eIdx=%u t0=%.2f t1=%.2f endS=%.4f endW=%.4f\n", nseg, nEnv, eIdx, t0, t1, endStrong, endWeak);
         for (uint32_t i = (uint32_t)(t0 * envRate); i < (uint32_t)(t1 * envRate) && i < nEnv; ++i)
           if (std::fabs(envOut[i] - endStrong) <= 0.1 * std::max(endStrong, 1e-9)) {
             atkMs = std::max(0.0, (double(i) / envRate - t0) * 1000.0);  // ojo: double, no enteros
@@ -573,4 +573,4 @@ void Engine::runDyn() {
   }
 }
 
-}  // namespace plugometro
+}  // namespace chirimbolo

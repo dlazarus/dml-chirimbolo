@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
 // Backend VST2 nativo de Linux. Ver notas en vst2_plugin.h y en
 // src/host/vst2_abi.h (ABI verificada contra el SDK de Steinberg).
@@ -13,7 +13,7 @@
 #include <cstring>
 #include <algorithm>
 
-namespace plugometro {
+namespace chirimbolo {
 
 Vst2Plugin *Vst2Plugin::self_ = nullptr;
 
@@ -21,10 +21,10 @@ Vst2Plugin *Vst2Plugin::self_ = nullptr;
 // Curva del "slider" de Cockos: db = 24*log10(y/(1-y))  ↔  y = 1/(1+10^(-db/24)).
 // stub genérico: devuelve 0. Firmaagnostic bajo ABI SysV (el llamador limpia), así
 // que es seguro aunque el plugin la llame con argumentos.
-static long plugometro_swell_stub() { return 0; }
+static long chirimbolo_swell_stub() { return 0; }
 
-static double plugometro_db2slider(double x) { return 1.0 / (1.0 + pow(10.0, -x / 24.0)); }
-static double plugometro_slider2db(double y) {
+static double chirimbolo_db2slider(double x) { return 1.0 / (1.0 + pow(10.0, -x / 24.0)); }
+static double chirimbolo_slider2db(double y) {
   if (y <= 0.0) return -1e30;
   if (y >= 1.0) return  1e30;
   return 24.0 * log(y / (1.0 - y)) / log(10.0);
@@ -74,7 +74,7 @@ static const char *masterOpName(vst_i32 op) {
 
 vst_iptr Vst2Plugin::master(vst_i32 op, vst_i32 index, vst_iptr value, void *ptr, float opt) {
   (void)opt;
-  if (getenv("PLUGDOC_DEBUG")) {
+  if (getenv("CHIRIMBOLO_DEBUG")) {
     const char *nm = masterOpName(op);
     if (op == msCanDo && ptr) fprintf(stderr, "[vst2] master canDo(«%s»)\n", (const char *)ptr);
     else if (op == (vst_i32)0xDEADBEEF && ptr) fprintf(stderr, "[vst2] master swell-svc(«%s»)\n", (const char *)ptr);
@@ -88,14 +88,14 @@ vst_iptr Vst2Plugin::master(vst_i32 op, vst_i32 index, vst_iptr value, void *ptr
   if (op == (vst_i32)0xDEADBEEF) {
     if (!ptr) return 0;
     const char *svc = (const char *)ptr;
-    if (!std::strcmp(svc, "DB2SLIDER")) return (vst_iptr)&plugometro_db2slider;
-    if (!std::strcmp(svc, "SLIDER2DB")) return (vst_iptr)&plugometro_slider2db;
+    if (!std::strcmp(svc, "DB2SLIDER")) return (vst_iptr)&chirimbolo_db2slider;
+    if (!std::strcmp(svc, "SLIDER2DB")) return (vst_iptr)&chirimbolo_slider2db;
     // __mergesort / WDL_fft_* / GetTooltipWindow / get_ini_file / GetWindowDPIScaling…
     // REAPER se los exporta; hay FX que ABORTAN si faltan. Devolvemos un stub no nulo
     // (seguro: firma genérica SysV, devuelve 0). Serviría para medir el DSP; la parte
     // que los usa (espectro del plugin,.ini, tooltips) queda degradada.
-    if (getenv("PLUGDOC_SWELL_STUBS") && *getenv("PLUGDOC_SWELL_STUBS"))
-      return (vst_iptr)&plugometro_swell_stub;
+    if (getenv("CHIRIMBOLO_SWELL_STUBS") && *getenv("CHIRIMBOLO_SWELL_STUBS"))
+      return (vst_iptr)&chirimbolo_swell_stub;
     return 0;
   }
   switch (op) {
@@ -157,7 +157,7 @@ vst_iptr Vst2Plugin::master(vst_i32 op, vst_i32 index, vst_iptr value, void *ptr
     }
     case msSizeWindow:                        // el editor pide (index x value)
       reqW_ = (uint32_t)index; reqH_ = (uint32_t)value; sizeDirty_ = true;
-      if (getenv("PLUGDOC_DEBUG"))
+      if (getenv("CHIRIMBOLO_DEBUG"))
         fprintf(stderr, "[vst2] sizeWindow %ux%u\n", reqW_, reqH_);
       return 1;
     case msOpenWindow: case msCloseWindow: return 1;
@@ -222,7 +222,7 @@ bool Vst2Plugin::load(const std::string &path, std::string &err) {
   vstVer_ = (uint32_t)disp(opGetVstVersion, 0, 0, nullptr);
   uniqueId_ = (uint32_t)eff_->uniqueID;
 
-  if (getenv("PLUGDOC_DEBUG"))
+  if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[vst2] %s id=%08x vst=%u params=%d in=%d out=%d flags=0x%x\n",
             name_.c_str(), uniqueId_, vstVer_, eff_->numParams, eff_->numInputs,
             eff_->numOutputs, eff_->flags);
@@ -281,7 +281,7 @@ bool Vst2Plugin::activateAt(double sr, uint32_t minF, uint32_t maxF) {
   } else { inMem_.clear(); outMem_.clear(); inPtr_.clear(); outPtr_.clear(); }
 
   active_ = true;
-  if (getenv("PLUGDOC_DEBUG"))
+  if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[vst2] activate sr=%g block=%u in=%u out=%u lat=%d\n",
             sr, blockSize_, audioInputs(), audioOutputs(), (int)eff_->initialDelay);
   return true;
@@ -450,7 +450,7 @@ bool Vst2Plugin::guiCreate(bool) {
     if (rect_) { guiW_ = (uint32_t)std::max(0, (int)rect_->right - (int)rect_->left);
                  guiH_ = (uint32_t)std::max(0, (int)rect_->bottom - (int)rect_->top); }
   }
-  if (getenv("PLUGDOC_DEBUG"))
+  if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[vst2] gui create rect=%p %ux%u\n", (void *)rect_, guiW_, guiH_);
   return rect_ != nullptr || ok != 0;
 }
@@ -465,7 +465,7 @@ bool Vst2Plugin::guiAttachX11(uint64_t parentXid) {
 
   vst_iptr r = disp(opEditOpen, 0, 0, (void *)(uintptr_t)parentXid);
   guiOpen_ = (r == 0);
-  if (getenv("PLUGDOC_DEBUG"))
+  if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[vst2] effEditOpen(xid=%llu) -> %ld\n",
             (unsigned long long)parentXid, (long)r);
 
@@ -479,7 +479,7 @@ bool Vst2Plugin::guiAttachX11(uint64_t parentXid) {
     if (found) {
       char *nm = nullptr;
       if (XFetchName(d, found, &nm) && nm) {
-        if (getenv("PLUGDOC_DEBUG")) fprintf(stderr, "[vst2] ventana nueva: «%s»\n", nm);
+        if (getenv("CHIRIMBOLO_DEBUG")) fprintf(stderr, "[vst2] ventana nueva: «%s»\n", nm);
         XFree(nm);
       }
       XSelectInput(d, found, StructureNotifyMask);
@@ -546,4 +546,4 @@ void Vst2Plugin::guiIdle() {
   disp(opEditIdle, 0, 0, nullptr);
 }
 
-}  // namespace plugometro
+}  // namespace chirimbolo

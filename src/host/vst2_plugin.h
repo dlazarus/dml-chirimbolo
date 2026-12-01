@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugómetro — Copyright (C) 2026 Dani
+// Chirimbolo — Copyright (C) 2026 Dani
 
-// plugometro — backend VST2 (ABI 2.4 nativa de Linux: .so con VSTPluginMain)
+// chirimbolo — backend VST2 (ABI 2.4 nativa de Linux: .so con VSTPluginMain)
 // Implementa PluginBackend. La GUI se pide con effEditOpen(parent = XID x11),
 // que es la convención VST2 en Linux; los plugins de Cockos usan SWELL y pueden
 // no acatar el reparenteo (se intenta además "secuestrar" su ventana superior).
@@ -16,7 +16,7 @@
 #include "host/plugin_backend.h"
 #include "host/vst2_abi.h"
 
-namespace plugometro {
+namespace chirimbolo {
 
 class Vst2Plugin : public PluginBackend {
 public:
@@ -72,7 +72,7 @@ public:
   bool requestedSize(uint32_t &w, uint32_t &h) const;
 
 private:
-  // trampolín estático: plugometro hospeda UN plugin a la vez
+  // trampolín estático: chirimbolo hospeda UN plugin a la vez
   static Vst2Plugin *self_;
   static vst_iptr masterTramp(AEffect *e, vst_i32 op, vst_i32 index,
                               vst_iptr value, void *ptr, float opt);
@@ -114,4 +114,4 @@ private:
   uint64_t  editorWin_ = 0;   // Window X11 del editor (si lo secuestramos)
 };
 
-}  // namespace plugometro
+}  // namespace chirimbolo
