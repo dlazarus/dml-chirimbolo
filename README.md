@@ -1,4 +1,4 @@
-# Chirimbolo
+# DML Chirimbolo
 
 > [!WARNING]
 > **Proyecto en desarrollo (preview).** El motor y la GUI funcionan, pero está
