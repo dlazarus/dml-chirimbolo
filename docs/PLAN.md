@@ -181,6 +181,19 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   (usa siempre los dos últimos tramos). Headless `CHIRIMBOLO_MEASURE=dyn` con
   `CHIRIMBOLO_SIL_S`. Verificado: envolvente 0→0.1→1.0→0.1 con cambios a 1/2/3 s y
   salida −19.8/−6.2/−19.8 dB; en GUI los tramos y las marcas de discontinuidad OK.
+- [x] **m8.10 Dinámica: zoom como las otras pantallas** — 01-dic (a petición del
+  usuario): ctrl+rueda (centrado en el cursor), zoom a rectángulo (arrastrar abajo-
+  derecha) y restablecer (arrastrar arriba-izquierda) valen ahora también en Dinámica.
+  Ejes LINEALES tiempo(s)/amplitud (no log-Hz): vista `S.dyn` + rama propia en
+  `clampView` (sin topes de Hz/dB, span mínimo 0.02) y mapa lineal en los handlers;
+  rejilla con pasos "bonitos" fraccionarios (0.005..100 s / amplitud) y etiquetas que
+  pasan a 3 decimales al zoomear ("0.250 s"). **Autoajuste**: mientras no se ha
+  hecho zoom (`dynAuto`) el eje X sigue ajustándose solo a la duración de la señal;
+  al zoomear la vista queda fija, y el gesto arriba-izquierda recupera el
+  autoajuste. Las envolventes y las marcas de cambio se cortan fuera del zoom. La
+  ayuda «ctrl+rueda = zoom…» se muestra también aquí. Ojo: los gestos ctrl+rueda y
+  arrastre no son automatizables con las tools CU (sin rueda+ctrl ni drag), igual que
+  en Transferencia — quedan verificados por simetría con el código EQ probado.
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 

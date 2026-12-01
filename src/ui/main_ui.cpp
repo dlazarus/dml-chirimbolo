@@ -46,6 +46,10 @@ static const View DEF_THD = {20.0, 20000.0,  10.0, -90.0};
 // Transferencia: f1/f2 = dB de ENTRADA (eje X), dbTop/dbBot = dB de SALIDA (eje Y)
 // spans X=Y exactos: la rejilla sale en CUADRADOS perfectos (pedidio usuario 1-dic)
 static const View DEF_TRANSFER = {-100.0, 0.0, 0.0, -100.0};
+// Dinámica: f1/f2 = SEGUNDOS (eje X), dbTop/dbBot = AMPLITUD lineal (eje Y).
+// Mientras no se hace zoom (dynAuto) el eje X se autoajusta a la duración de la
+// señal; con zoom se fija hasta restablecer (arriba-izquierda).
+static const View DEF_DYN = {0.0, 6.0, 1.0, -1.0};
 static const double PHASE_TOP = 180.0, PHASE_BOT = -180.0;
 
 struct AppState {
@@ -87,7 +91,8 @@ struct AppState {
             *trStep = nullptr, *trMs = nullptr;
   GtkWidget *eqLvl = nullptr;
   // vistas / zoom
-  View eq{DEF_EQ}, thd{DEF_THD}, tr{DEF_TRANSFER};
+  View eq{DEF_EQ}, thd{DEF_THD}, tr{DEF_TRANSFER}, dyn{DEF_DYN};
+  bool dynAuto = true;   // Dinámica: eje X autoajustado (sin zoom aún)
   bool dragging = false;
   double dX0 = 0, dY0 = 0, dX1 = 0, dY1 = 0;
   std::string lastDir;
@@ -107,18 +112,26 @@ static SqGeom transferGeom(int w, int h) {
 
 static View &curView() {
   if (S.mode == MODE_TRANSFER) return S.tr;
+  if (S.mode == MODE_DYN) return S.dyn;
   return S.mode == MODE_THD ? S.thd : S.eq;
 }
 static const View &curViewC() {
   if (S.mode == MODE_TRANSFER) return S.tr;
+  if (S.mode == MODE_DYN) return S.dyn;
   return S.mode == MODE_THD ? S.thd : S.eq;
 }
 static void resetView() {
-  S.eq = DEF_EQ; S.thd = DEF_THD; S.tr = DEF_TRANSFER;
+  S.eq = DEF_EQ; S.thd = DEF_THD; S.tr = DEF_TRANSFER; S.dyn = DEF_DYN;
+  S.dynAuto = true;
   S.eq.f2 = std::min(S.eq.f2, S.sampleRate / 2.0);
   S.thd.f2 = std::min(S.thd.f2, S.sampleRate / 2.0);
 }
 static void clampView(View &v) {
+  if (S.mode == MODE_DYN) {   // ejes tiempo(s)/amplitud: sin topes de Hz ni dB
+    if (v.f2 - v.f1 < 0.02) v.f2 = v.f1 + 0.02;
+    if (v.dbTop - v.dbBot < 0.02) v.dbTop = v.dbBot + 0.02;
+    return;
+  }
   if (S.mode == MODE_TRANSFER) {   // ejes en dB, NO en Hz: sin límites de Nyquist
     if (v.f2 - v.f1 < 2.0) v.f2 = v.f1 + 2.0;
     if (v.dbBot >= v.dbTop) v.dbBot = v.dbTop - 1.0;
@@ -277,39 +290,63 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   }
 
   if (S.mode == MODE_DYN) {
-    double tMax = (S.cur.mode == MeasMode::Dyn && S.cur.n > 1) ? S.cur.x.back() + 0.2 : 6.0;
-    auto xOf = [&](double t) { return t / tMax * (w - 1) + 0.5; };
-    auto yOf = [&](double a) { return (1.0 - a) / 2.0 * (h - 1) + 0.5; };
-    cairo_set_line_width(cr, 1.0);
-    double step = tMax > 12 ? 2.0 : (tMax > 6 ? 1.0 : 0.5);
-    for (double t = 0; t <= tMax + 1e-9; t += step / 2) {
-      bool major = std::fmod(t, step) < 1e-9;
-      cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.85 : 0.30);
-      cairo_move_to(cr, xOf(t), 0); cairo_line_to(cr, xOf(t), h); cairo_stroke(cr);
+    // zoom lineal (tiempo s / amplitud): sin zoom el eje X se autoajusta a la
+    // duración de la señal; con zoom la vista S.dyn queda fija hasta restablecer
+    if (S.dynAuto) {
+      double tMax = (S.cur.mode == MeasMode::Dyn && S.cur.n > 1) ? S.cur.x.back() + 0.2 : 6.0;
+      S.dyn = {0.0, tMax, 1.0, -1.0};
     }
-    for (double a = -1.0; a <= 1.0 + 1e-9; a += 0.25) {
-      bool major = std::fabs(a) < 1e-9 || std::fabs(std::fabs(a) - 1.0) < 1e-9 ||
-                   std::fabs(a - 0.5) < 1e-9 || std::fabs(a + 0.5) < 1e-9;
-      cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.85 : 0.30);
+    const View &v = S.dyn;
+    auto xOf = [&](double t) { return (t - v.f1) / (v.f2 - v.f1) * (w - 1) + 0.5; };
+    auto yOf = [&](double a) { return (v.dbTop - a) / (v.dbTop - v.dbBot) * (h - 1) + 0.5; };
+    // paso "bonito" con candidatos fraccionarios (pasos <1 s para zoom de ms)
+    auto niceStepF = [](double target) {
+      const double c[] = {0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5,
+                          1, 2, 5, 10, 20, 25, 50, 100};
+      double best = c[0];
+      for (double s : c) if (s <= target * 1.6) best = s;
+      return best;
+    };
+    cairo_set_line_width(cr, 1.0);
+    double stepX = niceStepF((v.f2 - v.f1) / 10.0);
+    for (double t = std::ceil(v.f1 / stepX) * stepX; t <= v.f2 + 1e-9; t += stepX) {
+      bool major = std::fabs(t) < 1e-9;
+      cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.9 : 0.35);
+      if (major) cairo_set_line_width(cr, 1.4);
+      cairo_move_to(cr, xOf(t), 0); cairo_line_to(cr, xOf(t), h); cairo_stroke(cr);
+      cairo_set_line_width(cr, 1.0);
+    }
+    double stepY = niceStepF((v.dbTop - v.dbBot) / 8.0);
+    for (double a = std::ceil(v.dbBot / stepY) * stepY; a <= v.dbTop + 1e-9; a += stepY) {
+      bool major = std::fabs(a) < 1e-9;
+      cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.9 : 0.35);
+      if (major) cairo_set_line_width(cr, 1.4);
       cairo_move_to(cr, 0, yOf(a)); cairo_line_to(cr, w, yOf(a)); cairo_stroke(cr);
+      cairo_set_line_width(cr, 1.0);
     }
     cairo_set_source_rgb(cr, 0.25, 0.25, 0.25);
     cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, 11);
     char buf[32];
-    double lstep = tMax > 12 ? 2.0 : 1.0;
-    for (double t = 0; t <= tMax + 1e-9; t += lstep) {
-      snprintf(buf, sizeof buf, "%.0f s", t);
+    double lastLblX = -1e9;
+    for (double t = std::ceil(v.f1 / stepX) * stepX; t <= v.f2 + 1e-9; t += stepX) {
+      double x = xOf(t);
+      if (x - lastLblX < 40) continue;
+      lastLblX = x;
+      if (stepX >= 1.0) snprintf(buf, sizeof buf, "%.0f s", t);
+      else              snprintf(buf, sizeof buf, "%.3f s", t);
       cairo_text_extents_t te; cairo_text_extents(cr, buf, &te);
-      double tx = xOf(t) + 3;
+      double tx = x + 3;
       if (tx + te.x_advance > w - 2) tx = w - 2 - te.x_advance;
+      if (tx < 1) tx = 1;
       labelChip(cr, buf, tx, h - 5);
     }
-    for (double a = -1.0; a <= 1.0 + 1e-9; a += 0.5) {
+    for (double a = std::ceil(v.dbBot / stepY) * stepY; a <= v.dbTop + 1e-9; a += stepY) {
       double y = yOf(a);
       if (y < 12 || y > h - 18) continue;
       if (std::fabs(a) < 1e-9) snprintf(buf, sizeof buf, "0.00");
-      else                     snprintf(buf, sizeof buf, "%+.2f", a);
+      else if (stepY >= 0.5)   snprintf(buf, sizeof buf, "%+.1f", a);
+      else                     snprintf(buf, sizeof buf, "%+.3f", a);
       labelChip(cr, buf, 5, y - 3);
     }
 
@@ -319,9 +356,11 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
         cairo_set_line_width(cr, 1.5);
         cairo_set_source_rgba(cr, r, g, bl, 0.95);
         cairo_set_dash(cr, nullptr, 0, 0);
-        for (size_t i = 0; i < ys.size(); ++i) {
+        bool started = false;
+        for (size_t i = 0; i < ys.size() && i < c.x.size(); ++i) {
           double x = xOf(c.x[i]), y = yOf(ys[i]);
-          if (i == 0) cairo_move_to(cr, x, y); else cairo_line_to(cr, x, y);
+          if (x < -40 || x > w + 40) { started = false; continue; }   // fuera del zoom: corta la línea
+          if (!started) { cairo_move_to(cr, x, y); started = true; } else cairo_line_to(cr, x, y);
         }
         cairo_stroke(cr);
       };
@@ -329,6 +368,7 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       plot(c.b, 0.80, 0.25, 0.10);   // envolvente de SALIDA: rojo
       for (size_t i = 0; i < c.marks.size(); ++i) {
         double x = xOf(c.marks[i]);
+        if (x < 0 || x > w) continue;
         cairo_set_source_rgba(cr, 0.35, 0.35, 0.35, 0.8);
         double dash[2] = {4, 4}; cairo_set_dash(cr, dash, 2, 0);
         cairo_move_to(cr, x, 0); cairo_line_to(cr, x, h); cairo_stroke(cr);
@@ -613,7 +653,7 @@ static void drawZoomHint(cairo_t *cr, int w) {
 static gboolean onGraphDrawAll(GtkWidget *area, cairo_t *cr, gpointer d) {
   onGraphDraw(area, cr, d);
   GtkAllocation al; gtk_widget_get_allocation(area, &al);
-  if (S.loaded && S.mode != MODE_DYN) { drawZoomRubber(cr); drawZoomHint(cr, al.width); }
+  if (S.loaded) { drawZoomRubber(cr); drawZoomHint(cr, al.width); }
   return FALSE;
 }
 
@@ -625,7 +665,7 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
     fprintf(stderr, "[scroll] dir=%d delta_y=%+g state=0x%x ctrl=%d\n",
             (int)ev->direction, ev->delta_y, (unsigned)ev->state,
             (ev->state & GDK_CONTROL_MASK) ? 1 : 0);
-  if (!S.loaded || S.mode == MODE_DYN) return FALSE;
+  if (!S.loaded) return FALSE;
   if (!(ev->state & GDK_CONTROL_MASK)) return FALSE;   // solo ctrl+rueda
   GtkAllocation al; gtk_widget_get_allocation(area, &al);
   View &v = curView();
@@ -650,6 +690,16 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
     v.f1 = cx + (v.f1 - cx) * k; v.f2 = cx + (v.f2 - cx) * k;
     v.dbTop = cy + (v.dbTop - cy) * k; v.dbBot = cy + (v.dbBot - cy) * k;
     clampView(v);
+    gtk_widget_queue_draw(S.graph);
+    return TRUE;
+  }
+  if (S.mode == MODE_DYN) {   // tiempo/amplitud lineales sobre TODO el área
+    double cx = v.f1 + (ev->x - 0.5) / (al.width - 1) * (v.f2 - v.f1);
+    double cy = v.dbTop - (ev->y - 0.5) / (al.height - 1) * (v.dbTop - v.dbBot);
+    v.f1 = cx + (v.f1 - cx) * k; v.f2 = cx + (v.f2 - cx) * k;
+    v.dbTop = cy + (v.dbTop - cy) * k; v.dbBot = cy + (v.dbBot - cy) * k;
+    clampView(v);
+    S.dynAuto = false;   // deja de autoajustar el eje X a la duración
     gtk_widget_queue_draw(S.graph);
     return TRUE;
   }
@@ -679,7 +729,7 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
   if (getenv("CHIRIMBOLO_DEBUG"))
     fprintf(stderr, "[button] type=%d button=%d x=%.0f y=%.0f state=0x%x\n",
             (int)ev->type, (int)ev->button, ev->x, ev->y, (unsigned)ev->state);
-  if (!S.loaded || S.mode == MODE_DYN) return FALSE;
+  if (!S.loaded) return FALSE;
   if (ev->type == GDK_BUTTON_PRESS && ev->button == 1) {
     S.dragging = true; S.dX0 = S.dX1 = ev->x; S.dY0 = S.dY1 = ev->y;
     gtk_widget_queue_draw(area);
@@ -691,8 +741,20 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
     double dx = ev->x - S.dX0, dy = ev->y - S.dY0;
     if (dx < -12 && dy < -12) {           // arriba-izquierda = restablecer
       if (S.mode == MODE_TRANSFER) v = DEF_TRANSFER;
+    else if (S.mode == MODE_DYN) { v = DEF_DYN; S.dynAuto = true; }
     else if (S.mode == MODE_THD) v = DEF_THD; else v = DEF_EQ;
       v.f2 = std::min(v.f2, S.sampleRate / 2.0);
+    } else if (dx > 12 && dy > 12 && S.mode == MODE_DYN) {
+      // zoom a la selección: tiempo/amplitud lineales sobre TODO el área
+      GtkAllocation al; gtk_widget_get_allocation(area, &al);
+      double t0 = v.f1 + (std::min(S.dX0, S.dX1) - 0.5) / (al.width - 1) * (v.f2 - v.f1);
+      double t1 = v.f1 + (std::max(S.dX0, S.dX1) - 0.5) / (al.width - 1) * (v.f2 - v.f1);
+      double aTop = v.dbTop - (std::min(S.dY0, S.dY1) - 0.5) / (al.height - 1) * (v.dbTop - v.dbBot);
+      double aBot = v.dbTop - (std::max(S.dY0, S.dY1) - 0.5) / (al.height - 1) * (v.dbTop - v.dbBot);
+      if (t1 - t0 > 0.005 && aTop - aBot > 0.005) {
+        v.f1 = t0; v.f2 = t1; v.dbTop = aTop; v.dbBot = aBot;
+        S.dynAuto = false;
+      }
     } else if (dx > 12 && dy > 12 && S.mode == MODE_TRANSFER) {
       // zoom a la selección: ejes dB lineales sobre el CUADRADO inscrito
       GtkAllocation al; gtk_widget_get_allocation(area, &al);
