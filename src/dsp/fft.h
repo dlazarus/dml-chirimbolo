@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// plugdoc — Copyright (C) 2026 Dani
+// Plugómetro — Copyright (C) 2026 Dani
 
-// plugdoc — envoltorio FFTW3f (real -> compleja)
+// plugometro — envoltorio FFTW3f (real -> compleja)
 #pragma once
 #include <fftw3.h>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <vector>
 #include <cstdint>
 
-namespace plugdoc {
+namespace plugometro {
 
 class RealFft {
 public:
@@ -48,4 +48,4 @@ inline std::vector<float> makeHann(uint32_t n) {
   return w;
 }
 
-}  // namespace plugdoc
+}  // namespace plugometro

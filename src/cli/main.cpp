@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// plugdoc — Copyright (C) 2026 Dani
+// Plugómetro — Copyright (C) 2026 Dani
 
-// plugdoc — verificación CLI del host (m2) + medidas headless
-//   plugdoc-cli <plugin> [--sr 48000] [--param id=val]
+// plugometro — verificación CLI del host (m2) + medidas headless
+//   plugometro-cli <plugin> [--sr 48000] [--param id=val]
 // El backend se elige por extensión: .clap → CLAP, .so/.vst → VST2.
 #include "../host/plugin_backend.h"
 #include "../host/clap_host.h"
@@ -16,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-using namespace plugdoc;
+using namespace plugometro;
 
 int main(int argc, char **argv) {
   const char *path = nullptr;
@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
       if (sscanf(argv[++i], "%u=%lf", &id, &v) == 2) pset.push_back({id, v});
     } else path = argv[i];
   }
-  if (!path) { fprintf(stderr, "uso: plugdoc-cli <plugin.clap> [--sr 48000]\n"); return 2; }
+  if (!path) { fprintf(stderr, "uso: plugometro-cli <plugin.clap> [--sr 48000]\n"); return 2; }
 
   std::string err;
   auto backend = makeBackend(path, err);
@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
   PluginBackend &p = *backend;
   if (!p.load(path, err)) { fprintf(stderr, "ERROR carga: %s\n", err.c_str()); return 1; }
 
-  printf("== plugdoc-cli: host %s ==\n", p.backendName());
+  printf("== plugometro-cli: host %s ==\n", p.backendName());
   printf("plugin   : %s\n", p.pluginName().c_str());
   printf("id       : %s\n", p.pluginId().c_str());
   printf("vendor   : %s\n", p.vendor().c_str());

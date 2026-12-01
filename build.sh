@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# plugdoc — construir
-#   ./build.sh            -> build/plugdoc-cli + build/plugdoc (si hay UI)
+# plugometro — construir
+#   ./build.sh            -> build/plugometro-cli + build/plugometro (si hay UI)
 set -euo pipefail
 cd "$(dirname "$0")"
 

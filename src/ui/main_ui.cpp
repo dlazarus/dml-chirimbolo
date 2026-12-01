@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// plugdoc — Copyright (C) 2026 Dani
+// Plugómetro — Copyright (C) 2026 Dani
 
-// plugdoc — UI GTK3 (backend X11)
+// plugometro — UI GTK3 (backend X11)
 //
 // Dos ventanas:
 //   - principal: controles + gráfico de análisis (siempre visible; arranca SIN
@@ -29,7 +29,7 @@
 #include "host/plugin_backend.h"   // factory + interfaz común (CLAP/VST2/…)
 #include "dsp/measurement.h"
 
-using namespace plugdoc;
+using namespace plugometro;
 
 // ---------------------------------------------------------------------------
 // estado global de la app
@@ -634,7 +634,7 @@ static void embedPluginGui() {
              S.be->pluginName().c_str(), S.be->pluginId().c_str(), S.guiW, S.guiH);
     gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
     if (S.plugWin) {
-      char t[256]; snprintf(t, sizeof t, "plugdoc · %s", S.be->pluginName().c_str());
+      char t[256]; snprintf(t, sizeof t, "Plugómetro · %s", S.be->pluginName().c_str());
       gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
       fitPluginWindow(nullptr);          // primer ajuste
       g_timeout_add(250, fitPluginWindow, nullptr);  // y uno tras repartir tamaño
@@ -667,7 +667,7 @@ static gboolean onPlugWinDelete(GtkWidget *w, GdkEvent *, gpointer) {
 static void createPluginWindow() {
   if (S.plugWin) return;
   S.plugWin = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(S.plugWin), "plugdoc · plugin");
+  gtk_window_set_title(GTK_WINDOW(S.plugWin), "Plugómetro · plugin");
   gtk_window_set_resizable(GTK_WINDOW(S.plugWin), TRUE);
   gtk_window_set_default_size(GTK_WINDOW(S.plugWin), 320, 640);
   g_signal_connect(S.plugWin, "delete-event", G_CALLBACK(onPlugWinDelete), nullptr);
@@ -721,7 +721,7 @@ static void unloadPlugin() {
   S.cur = Curves();
   if (S.plugWin) {
     gtk_widget_hide(S.plugWin);
-    char t[256]; snprintf(t, sizeof t, "plugdoc · plugin");
+    char t[256]; snprintf(t, sizeof t, "Plugómetro · plugin");
     gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
   }
   if (S.embedArea) gtk_widget_queue_draw(S.embedArea);
@@ -1179,7 +1179,7 @@ int main(int argc, char **argv) {
   const char *path = argc > 1 ? argv[1] : nullptr;
 
   S.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(S.win), "plugdoc");
+  gtk_window_set_title(GTK_WINDOW(S.win), "Plugómetro");
   gtk_window_set_default_size(GTK_WINDOW(S.win), 1280, 860);
   gtk_window_maximize(GTK_WINDOW(S.win));
   g_signal_connect(S.win, "destroy", G_CALLBACK(gtk_main_quit), nullptr);

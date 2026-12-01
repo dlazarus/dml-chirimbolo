@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// plugdoc — Copyright (C) 2026 Dani
+// Plugómetro — Copyright (C) 2026 Dani
 
-// plugdoc — host CLAP mínimo (carga, params, proceso, GUI x11)
+// plugometro — host CLAP mínimo (carga, params, proceso, GUI x11)
 // Basado en clap 1.2.x. Sin dependencias de UI: utilizable desde CLI y GTK.
 #pragma once
 
@@ -22,7 +22,7 @@
 
 #include "host/plugin_backend.h"
 
-namespace plugdoc {
+namespace plugometro {
 
 // Host+plugin CLAP: una instancia por plugin cargado.
 // Implementa PluginBackend (valores de parámetro NORMALIZADOS 0..1, como CLAP).
@@ -130,4 +130,4 @@ private:
   std::vector<ParamEvent> fromPlugin_;       // plugin → host
 };
 
-}  // namespace plugdoc
+}  // namespace plugometro

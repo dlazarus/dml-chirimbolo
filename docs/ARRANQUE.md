@@ -1,18 +1,18 @@
-# plugdoc — ARRANQUE (cómo retomar y comprobar)
+# Plugómetro — ARRANQUE (cómo retomar y comprobar)
 
 ## Compilar
 
 ```bash
-cd ~/Apolo/plugdoc && ./build.sh
+cd ~/Apolo/Plugómetro && ./build.sh
 ```
 
-Genera `build/plugdoc-cli` (verificación del host) y, cuando exista la UI
-(m3+), `build/plugdoc`.
+Genera `build/plugometro` (verificación del host) y, cuando exista la UI
+(m3+), `plugometro`.
 
 ## Verificación CLI (hito m2, siempre debe pasar)
 
 ```bash
-./build/plugdoc-cli ~/Apolo/plugin/neve1073-clap/build/neve1073.clap
+./build/plugometro ~/Apolo/plugin/neve1073-clap/build/neve1073.clap
 ```
 
 Espera: `Apolo 1073`, 1 in/1 out, `gui x11: sí`, 9 parámetros (tabla con
@@ -21,10 +21,10 @@ Input Gain -20..60 etc.), sanity `+2.9 dB`, `salida finita: sí`, `RESULTADO: OK
 ## Medidas headless (motor, sin GUI)
 
 ```bash
-PLUGDOC_MEASURE=thd ./build/plugdoc-cli <plugin> --param 0=40   # THD/THD+N
-PLUGDOC_MEASURE=dyn PLUGDOC_PRE_DB=-60 ./build/plugdoc-cli <plugin>  # 3 tramos
-PLUGDOC_MEASURE=eq  PLUGDOC_HF=16 ./build/plugdoc-cli <plugin>       # impulso
-PLUGDOC_MEASURE=sweep PLUGDOC_SWEEP_STEPS=160 ./build/plugdoc-cli <plugin>  # barrido
+PLUGDOC_MEASURE=thd ./build/plugometro <plugin> --param 0=40   # THD/THD+N
+PLUGDOC_MEASURE=dyn PLUGDOC_PRE_DB=-60 ./build/plugometro <plugin>  # 3 tramos
+PLUGDOC_MEASURE=eq  PLUGDOC_HF=16 ./build/plugometro <plugin>       # impulso
+PLUGDOC_MEASURE=sweep PLUGDOC_SWEEP_STEPS=160 ./build/plugometro <plugin>  # barrido
 PLUGDOC_MS=1 …                                                       # forzar M/S
 PLUGDOC_IMP_DB=-20 …                                                 # nivel de prueba (impulso y barrido)
 ```
@@ -32,8 +32,8 @@ PLUGDOC_IMP_DB=-20 …                                                 # nivel d
 **Paridad impulso vs barrido** (comprobación de que el barrido mola bien):
 
 ```bash
-env PLUGDOC_MEASURE=eq     PLUGDOC_IMP_DB=-20 ./build/plugdoc-cli <clap>
-env PLUGDOC_MEASURE=sweep  PLUGDOC_IMP_DB=-20 PLUGDOC_SWEEP_STEPS=160 ./build/plugdoc-cli <clap>
+env PLUGDOC_MEASURE=eq     PLUGDOC_IMP_DB=-20 ./build/plugometro <clap>
+env PLUGDOC_MEASURE=sweep  PLUGDOC_IMP_DB=-20 PLUGDOC_SWEEP_STEPS=160 ./build/plugometro <clap>
 ```
 
 Espera (neve1073, sin EC): las dos planas en **+3,45 dB** y las mismas fases
@@ -49,9 +49,9 @@ implementado** (`src/host/vst2_abi.h`, `src/host/vst2_plugin.{h,cpp}`). El motor
 medición (`src/dsp/measurement.cpp`) no toca formatos → no cambia nada al añadir backends.
 
 ```bash
-./build/plugdoc-cli plugin.clap          # → «host CLAP»
-./build/plugdoc-cli algo.vst.so          # → «host VST2» (elegido por extensión)
-PLUGDOC_DEBUG=1 ./build/plugdoc-cli x.vst.so    # traza [vst2] master … (queries del host)
+./build/plugometro plugin.clap          # → «host CLAP»
+./build/plugometro algo.vst.so          # → «host VST2» (elegido por extensión)
+PLUGDOC_DEBUG=1 ./build/plugometro x.vst.so    # traza [vst2] master … (queries del host)
 ```
 
 1. Compilar y pasar la verificación CLI de arriba (CLAP no debe romperse).
@@ -79,7 +79,7 @@ PLUGDOC_DEBUG=1 ./build/plugdoc-cli x.vst.so    # traza [vst2] master … (queri
 Con parámetros (prueba de eventos host→plugin y re-activación):
 
 ```bash
-./build/plugdoc-cli ~/Apolo/plugin/neve1073-clap/build/neve1073.clap \
+./build/plugometro ~/Apolo/plugin/neve1073-clap/build/neve1073.clap \
     --param 0=40 --param 6=4 --sr 96000
 ```
 
@@ -89,8 +89,8 @@ salida saturada pero finita y por debajo del pico de entrada sin HPF.
 ## Lanzar la GUI
 
 ```bash
-./build/plugdoc                       # arranca SIN plugin (solo ventana de análisis)
-./build/plugdoc <plugin.clap>         # y carga ese plugin al arrancar
+./plugometro                       # arranca SIN plugin (solo ventana de análisis)
+./plugometro <plugin.clap>         # y carga ese plugin al arrancar
 ```
 
 Flujo normal: `cargar plugin…` → navegador (empieza en `~/.clap`, si no en
@@ -117,7 +117,7 @@ rueda llega como `GDK_SCROLL_SMOOTH` con `delta_y = 0` (sin signo) → el zoom n
 se enteraba o siempre alejaba. Se pide solo `GDK_SCROLL_MASK` para que GDK
 entregue UP/DOWN discretos (el handler admite además deltas suaves reales).
 
-Trazas: `PLUGDOC_DEBUG=1 ./build/plugdoc <clap>` imprime `[scroll]`, `[zoom]`,
+Trazas: `PLUGDOC_DEBUG=1 ./plugometro <clap>` imprime `[scroll]`, `[zoom]`,
 `[zoom-rect]`, `[motion]`. Para probar arrastre/rueda sin manos:
 `python3 ~/Apolo/.pi-agent/bin/apolo-mouse.py down X Y` / `move X Y` / `up`, y
 `scroll X Y DY` con `ydotool key 29:1` / `29:0` (Ctrl). **NO usar XTest/libXtst**:

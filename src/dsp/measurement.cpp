@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// plugdoc — Copyright (C) 2026 Dani
+// Plugómetro — Copyright (C) 2026 Dani
 
 #include "measurement.h"
 #include "dsp/fft.h"
@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace plugdoc {
+namespace plugometro {
 
 static double db2lin(double db) { return std::pow(10.0, db / 20.0); }
 
@@ -573,4 +573,4 @@ void Engine::runDyn() {
   }
 }
 
-}  // namespace plugdoc
+}  // namespace plugometro

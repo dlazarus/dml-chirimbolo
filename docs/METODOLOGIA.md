@@ -1,4 +1,4 @@
-# plugdoc — METODOLOGÍA de medición
+# Plugómetro — METODOLOGÍA de medición
 
 Especificación tomada del manual oficial de DDMF Plugin Doctor v2.6
 (https://ddmf.eu/pdfmanuals/PlugindoctorManual.pdf, descargado 24-nov-2026).

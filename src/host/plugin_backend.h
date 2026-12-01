@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// plugdoc — Copyright (C) 2026 Dani
+// Plugómetro — Copyright (C) 2026 Dani
 
-// plugdoc — interfaz común de plugin medible (m9)
+// plugometro — interfaz común de plugin medible (m9)
 // El motor de medición (src/dsp/measurement.*) y la UI solo ven ESTA interfaz;
 // los backends reales (CLAP, VST2, luego VST3/LV2) la implementan. Así el motor
 // no cambia cuando añada formatos.
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace plugdoc {
+namespace plugometro {
 
 struct ParamInfo {
   uint32_t    id     = 0;
@@ -91,4 +91,4 @@ public:
 // Factory por extensión de archivo. Devuelve nullptr + err si no hay backend.
 std::unique_ptr<PluginBackend> makeBackend(const std::string &path, std::string &err);
 
-}  // namespace plugdoc
+}  // namespace plugometro

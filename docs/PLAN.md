@@ -1,4 +1,4 @@
-# plugdoc — PLAN vigente (fuente de verdad al reanudar)
+# Plugómetro — PLAN vigente (fuente de verdad al reanudar)
 
 > Al reanudar el proyecto: leer ESTE fichero y `ARRANQUE.md`. El tracker
 > interno de plan-mode se reconstruye del historial y se pudre: no seguirlo.
@@ -30,7 +30,7 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 - [x] **m1 esqueleto** — estructura, docs, git, AGENTS.
 - [x] **m2 host CLAP** — `src/host/clap_host.{h,cpp}`: dlopen→factory→create,
   activate(sr,min,max), params (eventos entrantes/salientes), state, GUI x11
-  (create/set_parent/show/get_size). Verificación: `./build/plugdoc-cli <clap>
+  (create/set_parent/show/get_size). Verificación: `./build/plugometro <clap>
   --param 0=40 --sr 96000` → 9 params, `param 0 pedido=40 leido=40`, saturación
   (peak limitado), HPF corta. OK 24-nov.
   - Ojo: CLAP **1.2** quitó `set_sample_rate`/`set_block_size`/`get_descriptor`
@@ -163,7 +163,7 @@ yabridge). El exe original no arranca en wine y ni así mediría plugins Linux.
 
 ## Verdad de campo
 
-`./build.sh && ./build/plugdoc-cli ~/Apolo/plugin/neve1073-clap/build/neve1073.clap`
+`./build.sh && ./build/plugometro ~/Apolo/plugin/neve1073-clap/build/neve1073.clap`
 y, desde m3, lanzar la GUI y comprobar interactividad. Nada de fiarse de la
 memoria para valores del plugin o de CLAP: mirar headers/fuentes.
 

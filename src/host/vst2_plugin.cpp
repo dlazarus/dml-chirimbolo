@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// plugdoc — Copyright (C) 2026 Dani
+// Plugómetro — Copyright (C) 2026 Dani
 
 // Backend VST2 nativo de Linux. Ver notas en vst2_plugin.h y en
 // src/host/vst2_abi.h (ABI verificada contra el SDK de Steinberg).
@@ -13,7 +13,7 @@
 #include <cstring>
 #include <algorithm>
 
-namespace plugdoc {
+namespace plugometro {
 
 Vst2Plugin *Vst2Plugin::self_ = nullptr;
 
@@ -21,10 +21,10 @@ Vst2Plugin *Vst2Plugin::self_ = nullptr;
 // Curva del "slider" de Cockos: db = 24*log10(y/(1-y))  ↔  y = 1/(1+10^(-db/24)).
 // stub genérico: devuelve 0. Firmaagnostic bajo ABI SysV (el llamador limpia), así
 // que es seguro aunque el plugin la llame con argumentos.
-static long plugdoc_swell_stub() { return 0; }
+static long plugometro_swell_stub() { return 0; }
 
-static double plugdoc_db2slider(double x) { return 1.0 / (1.0 + pow(10.0, -x / 24.0)); }
-static double plugdoc_slider2db(double y) {
+static double plugometro_db2slider(double x) { return 1.0 / (1.0 + pow(10.0, -x / 24.0)); }
+static double plugometro_slider2db(double y) {
   if (y <= 0.0) return -1e30;
   if (y >= 1.0) return  1e30;
   return 24.0 * log(y / (1.0 - y)) / log(10.0);
@@ -88,14 +88,14 @@ vst_iptr Vst2Plugin::master(vst_i32 op, vst_i32 index, vst_iptr value, void *ptr
   if (op == (vst_i32)0xDEADBEEF) {
     if (!ptr) return 0;
     const char *svc = (const char *)ptr;
-    if (!std::strcmp(svc, "DB2SLIDER")) return (vst_iptr)&plugdoc_db2slider;
-    if (!std::strcmp(svc, "SLIDER2DB")) return (vst_iptr)&plugdoc_slider2db;
+    if (!std::strcmp(svc, "DB2SLIDER")) return (vst_iptr)&plugometro_db2slider;
+    if (!std::strcmp(svc, "SLIDER2DB")) return (vst_iptr)&plugometro_slider2db;
     // __mergesort / WDL_fft_* / GetTooltipWindow / get_ini_file / GetWindowDPIScaling…
     // REAPER se los exporta; hay FX que ABORTAN si faltan. Devolvemos un stub no nulo
     // (seguro: firma genérica SysV, devuelve 0). Serviría para medir el DSP; la parte
     // que los usa (espectro del plugin,.ini, tooltips) queda degradada.
     if (getenv("PLUGDOC_SWELL_STUBS") && *getenv("PLUGDOC_SWELL_STUBS"))
-      return (vst_iptr)&plugdoc_swell_stub;
+      return (vst_iptr)&plugometro_swell_stub;
     return 0;
   }
   switch (op) {
@@ -546,4 +546,4 @@ void Vst2Plugin::guiIdle() {
   disp(opEditIdle, 0, 0, nullptr);
 }
 
-}  // namespace plugdoc
+}  // namespace plugometro
