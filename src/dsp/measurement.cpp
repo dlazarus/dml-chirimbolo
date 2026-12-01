@@ -599,6 +599,16 @@ void Engine::runTransfer() {
   float *oC[2] = {oL.data(), oR.data()};
   float *inC[2] = {buf.data(), buf.data()};  // L=R (mid)
 
+  // Curva PERSISTENTE (criterio del barrido EQ): se pre-dimensiona SOLO al
+  // cambiar la configuración y cada pasada pisa sus puntos sobre los anteriores
+  // — la curva nunca se borra entera (error pagado: borrar en cada rampa dejaba
+  // la pantalla vacía un rato; lo pidió el usuario 1-dic).
+  std::vector<double> xs;
+  std::vector<float> up, dn;
+  int nPts = 0;
+  double lastF = -1, lastFrom = 1e30, lastTo = 1e30, lastStep = -1, lastMs = -1, lastSr = -1;
+  bool lastMsCh = false;
+
   while (running_ && !quit_) {
     if (!stillMine(MeasMode::Transfer)) break;
     double f0, from, to, step, msPt; bool ms;
@@ -612,18 +622,21 @@ void Engine::runTransfer() {
     f = std::max(5.0, f);
     double dph = 2 * M_PI * f / sr;
 
-    int nPts = int(std::floor((to - from) / step + 1e-9)) + 1;
+    nPts = int(std::floor((to - from) / step + 1e-9)) + 1;
     nPts = std::max(2, std::min(1200, nPts));
 
     // tiempos por punto: 60 % asentamiento + 40 % medición (en bloques)
     uint32_t settleB = uint32_t(sr * msPt * 0.0006 / block); if (!settleB) settleB = 1;
     uint32_t measB   = uint32_t(sr * msPt * 0.0004 / block); if (!measB) measB = 1;
 
-    std::vector<double> xs(nPts);
-    std::vector<float> up(nPts, NAN), dn(nPts, NAN);
-    for (int i = 0; i < nPts; ++i) xs[i] = from + i * step;
-
-    {
+    bool cfgChanged = (f != lastF || from != lastFrom || to != lastTo ||
+                       step != lastStep || msPt != lastMs || sr != lastSr || ms != lastMsCh);
+    if (cfgChanged) {
+      lastF = f; lastFrom = from; lastTo = to; lastStep = step; lastMs = msPt;
+      lastSr = sr; lastMsCh = ms;
+      xs.assign(nPts, 0.0);
+      for (int i = 0; i < nPts; ++i) xs[i] = from + i * step;
+      up.assign(nPts, NAN); dn.assign(nPts, NAN);   // NaN = punto aún sin medir
       std::lock_guard<std::mutex> g(mtx_);
       cur_.mode = MeasMode::Transfer;
       cur_.n = (uint32_t)nPts;
@@ -666,7 +679,7 @@ void Engine::runTransfer() {
     auto publish = [&](double prog) {
       char info[256];
       snprintf(info, sizeof info,
-               "senoidal %.0f Hz · rampa %+.0f→%+.0f dB · paso %.2f dB · %.0f ms/pto · ↑sube (azul) ↓baja (rojo): la separación = histéresis/release",
+               "senoidal %.0f Hz - rampa de %+.0f a %+.0f dB - paso %.2f dB - %.0f ms/pto - sube=azul, baja=rojo: la separación = histéresis/release",
                f, from, to, step, msPt);
       std::lock_guard<std::mutex> g(mtx_);
       cur_.mode = MeasMode::Transfer;

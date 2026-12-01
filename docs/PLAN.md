@@ -148,7 +148,25 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   (clave en puertas con histéresis). Guardada (store) en gris discontinuo.
   Zoom ctrl+rueda y a rectángulo con mapa LINEAL (ojo: clampView tiene rama
   especial para Transferencia — los ejes son dB, no Hz: sin topes de Nyquist).
-  Headless: `CHIRIMBOLO_MEASURE=transfer` (tabla in→out↑/out↓ + ganancia).
+  **CUADRADO SIEMPRE**: se inscribe un cuadrado centrado de lado min(ancho,
+  alto) en el área de dibujo (`transferGeom`), con marco; la 1:1 cruza de
+  esquina a esquina a 45° reales (el ratio se ve sin distorsión, da igual la
+  ventana/monitor). MISMA geometría para dibujar y para zoom (rueda y
+  rectángulo con selección limitada al cuadrado) o los clics irían desfasados.
+  Ojo: cairo+Sans no glifea →/↑/↓ (salen tofu; ya pasaba con ↘/↖) — la info
+  del motor va en ASCII. Headless: `CHIRIMBOLO_MEASURE=transfer` (tabla
+  in→out↑/out↓ + ganancia).
+- [x] **m8.8 Transferencia cuadrada + curva persistente** — 01-dic (a petición del
+  usuario): (a) el gráfico se dibuja en un **cuadrado inscrito** de lado min(ancho,
+  alto) centrado (`transferGeom`, misma geometría en dibujo y zoom; la 1:1 cruza de
+  esquina a esquina a 45° reales); (b) rejilla en **CUADRADOS**: mismo paso dB en X e Y
+  (def. 10/10) y `clampView` fuerza **spans idénticos** en ambos ejes (amplía el menor,
+  centrado) para que el cuadro lo sea también en píxeles tras cualquier zoom; (c) la
+  curva es **PERSISTENTE** como el barrido de EQ: se pre-dimensiona solo al cambiar la
+  configuración y cada rampa pisa puntos sobre los anteriores — la curva nunca se
+  borra entera (antes el ciclo completo borraba y tardaba en reaparecer). Verificado
+  en GUI: a 13 % de la 2ª pasada la curva completa ya estaba en pantalla. Ojo: los
+  cambios de config (f/rango/paso/ms/pto/sr/M-S) sí reinician la curva (esperado).
   Verificado dml1073: plano 0 dB de ganancia hasta ~−12 dB, rodilla tanh hasta
   −6,2 dB de salida con 0 dB de entrada; sube=baja (tanh sin memoria ✓) y en
   GUI barrido punto a punto con progreso. La barrida de NIVEL (no de frecuencia)

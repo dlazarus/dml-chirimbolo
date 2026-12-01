@@ -44,7 +44,8 @@ struct View {
 static const View DEF_EQ  = {20.0, 20000.0,  20.0, -20.0};
 static const View DEF_THD = {20.0, 20000.0,  10.0, -90.0};
 // Transferencia: f1/f2 = dB de ENTRADA (eje X), dbTop/dbBot = dB de SALIDA (eje Y)
-static const View DEF_TRANSFER = {-100.0, 0.0, 6.0, -104.0};
+// spans X=Y exactos: la rejilla sale en CUADRADOS perfectos (pedidio usuario 1-dic)
+static const View DEF_TRANSFER = {-100.0, 0.0, 0.0, -100.0};
 static const double PHASE_TOP = 180.0, PHASE_BOT = -180.0;
 
 struct AppState {
@@ -94,6 +95,16 @@ struct AppState {
 
 static AppState S;
 
+// El gráfico de transferencia es SIEMPRE CUADRADO (relación 1:1 dB/dB visible
+// de verdad, da igual la ventana o el monitor): se inscribe un cuadrado de
+// lado min(ancho, alto) centrado en el área de dibujo. MISMA geometría para
+// dibujar y para zoom (zoom.h) o los clics irían desfasados.
+struct SqGeom { double x0, y0, s; };
+static SqGeom transferGeom(int w, int h) {
+  double s = std::min(w, h);
+  return { (w - s) / 2.0, (h - s) / 2.0, s };
+}
+
 static View &curView() {
   if (S.mode == MODE_TRANSFER) return S.tr;
   return S.mode == MODE_THD ? S.thd : S.eq;
@@ -111,6 +122,12 @@ static void clampView(View &v) {
   if (S.mode == MODE_TRANSFER) {   // ejes en dB, NO en Hz: sin límites de Nyquist
     if (v.f2 - v.f1 < 2.0) v.f2 = v.f1 + 2.0;
     if (v.dbBot >= v.dbTop) v.dbBot = v.dbTop - 1.0;
+    // REJILLA CUADRADA: fuerzo spans idénticos en X e Y (ampliando el menor,
+    // centrado) para que el paso igual en dB se vea como cuadros perfectos
+    // también en píxeles, tras cualquier zoom rectangular
+    double xs = v.f2 - v.f1, ys = v.dbTop - v.dbBot, s = std::max(xs, ys);
+    if (ys < s) { double c = (v.dbTop + v.dbBot) / 2.0; v.dbTop = c + s / 2.0; v.dbBot = c - s / 2.0; }
+    if (xs < s) { double c = (v.f1 + v.f2) / 2.0; v.f2 = c + s / 2.0; v.f1 = c - s / 2.0; }
     return;
   }
   const double nyq = S.sampleRate / 2.0;
@@ -328,24 +345,30 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
   // ---- TRANSFERENCIA: entrada (dB) vs salida (dB), ejes LINEALES ----
   if (S.mode == MODE_TRANSFER) {
     const View &v = S.tr;
-    auto xOf = [&](double db) { return (db - v.f1) / (v.f2 - v.f1) * (w - 1) + 0.5; };
-    auto yOf = [&](double db) { return (v.dbTop - db) / (v.dbTop - v.dbBot) * (h - 1) + 0.5; };
+    SqGeom g = transferGeom(w, h);
+    auto xOf = [&](double db) { return g.x0 + (db - v.f1) / (v.f2 - v.f1) * (g.s - 1) + 0.5; };
+    auto yOf = [&](double db) { return g.y0 + (v.dbTop - db) / (v.dbTop - v.dbBot) * (g.s - 1) + 0.5; };
+
+    // todo (rejilla, diagonal, curvas) recortado al cuadrado
+    cairo_save(cr);
+    cairo_rectangle(cr, g.x0, g.y0, g.s, g.s);
+    cairo_clip(cr);
 
     cairo_set_line_width(cr, 1.0);
     double stepX = niceStep((v.f2 - v.f1) / 10.0);
+    double stepY = stepX;   // MISMO paso dB en ambos ejes + spans iguales = cuadros
     for (double val = std::ceil(v.f1 / stepX) * stepX; val <= v.f2 + 1e-9; val += stepX) {
       bool major = std::fabs(val) < 1e-9;
       cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.9 : 0.35);
       if (major) cairo_set_line_width(cr, 1.4);
-      cairo_move_to(cr, xOf(val), 0); cairo_line_to(cr, xOf(val), h); cairo_stroke(cr);
+      cairo_move_to(cr, xOf(val), g.y0); cairo_line_to(cr, xOf(val), g.y0 + g.s); cairo_stroke(cr);
       cairo_set_line_width(cr, 1.0);
     }
-    double stepY = niceStep((v.dbTop - v.dbBot) / 8.0);
     for (double val = std::ceil(v.dbBot / stepY) * stepY; val <= v.dbTop + 1e-9; val += stepY) {
       bool major = std::fabs(val) < 1e-9;
       cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.9 : 0.35);
       if (major) cairo_set_line_width(cr, 1.4);
-      cairo_move_to(cr, 0, yOf(val)); cairo_line_to(cr, w, yOf(val)); cairo_stroke(cr);
+      cairo_move_to(cr, g.x0, yOf(val)); cairo_line_to(cr, g.x0 + g.s, yOf(val)); cairo_stroke(cr);
       cairo_set_line_width(cr, 1.0);
     }
 
@@ -357,31 +380,6 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       double dash[2] = {7, 5}; cairo_set_dash(cr, dash, 2, 0);
       cairo_move_to(cr, xOf(ua), yOf(ua)); cairo_line_to(cr, xOf(ub), yOf(ub)); cairo_stroke(cr);
       cairo_set_dash(cr, nullptr, 0, 0);
-      cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
-      cairo_set_font_size(cr, 11);
-      labelChip(cr, "1:1", xOf(ub) - 34, yOf(ub) + 16);
-    }
-
-    // etiquetas de ejes
-    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
-    cairo_set_font_size(cr, 11);
-    char buf[32];
-    double lastLblX = -1e9;
-    for (double val = std::ceil(v.f1 / stepX) * stepX; val <= v.f2 + 1e-9; val += stepX) {
-      double x = xOf(val);
-      if (x - lastLblX < 34) continue;
-      lastLblX = x;
-      snprintf(buf, sizeof buf, "%.0f", val);
-      cairo_text_extents_t te; cairo_text_extents(cr, buf, &te);
-      double tx = x + 3;
-      if (tx + te.x_advance > w - 2) tx = w - 2 - te.x_advance;
-      labelChip(cr, buf, tx, h - 5);
-    }
-    for (double val = std::ceil(v.dbBot / stepY) * stepY; val <= v.dbTop + 1e-9; val += stepY) {
-      double y = yOf(val);
-      if (y < 10 || y > h - 18) continue;
-      snprintf(buf, sizeof buf, "%.0f", val);
-      labelChip(cr, buf, 5, y - 3);
     }
 
     const Curves &c = S.cur;
@@ -396,7 +394,6 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       for (size_t i = 0; i < xs.size(); ++i) {
         if (!std::isfinite(ys[i]) || !std::isfinite(xs[i])) { started = false; continue; }
         double x = xOf(xs[i]), y = yOf(ys[i]);
-        if (y < -40) y = -40; if (y > h + 40) y = h + 40;
         if (!started) { cairo_move_to(cr, x, y); started = true; } else cairo_line_to(cr, x, y);
       }
       cairo_stroke(cr);
@@ -415,21 +412,62 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       const char *msg = "Pulsa marcha para medir la curva de transferencia";
       cairo_text_extents_t te; cairo_text_extents(cr, msg, &te);
       cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
-      cairo_move_to(cr, (w - te.x_advance) / 2.0, h * 0.42);
+      cairo_move_to(cr, g.x0 + (g.s - te.x_advance) / 2.0, g.y0 + g.s * 0.42);
       cairo_show_text(cr, msg);
+    }
+    cairo_restore(cr);   // fin del recorte al cuadrado
+
+    // marco del cuadrado (fuera queda solo fondo)
+    cairo_set_source_rgba(cr, 0.45, 0.45, 0.45, 0.9);
+    cairo_set_line_width(cr, 1.0);
+    cairo_rectangle(cr, g.x0, g.y0, g.s, g.s);
+    cairo_stroke(cr);
+
+    // etiquetas de ejes (dentro del cuadrado, a partir del borde)
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr, 11);
+    char buf[32];
+    double lastLblX = -1e9;
+    for (double val = std::ceil(v.f1 / stepX) * stepX; val <= v.f2 + 1e-9; val += stepX) {
+      double x = xOf(val);
+      if (x < g.x0 - 1 || x > g.x0 + g.s + 1) continue;
+      if (x - lastLblX < 34) continue;
+      lastLblX = x;
+      snprintf(buf, sizeof buf, "%.0f", val);
+      cairo_text_extents_t te; cairo_text_extents(cr, buf, &te);
+      double tx = x + 3;
+      if (tx + te.x_advance > g.x0 + g.s - 2) tx = g.x0 + g.s - 2 - te.x_advance;
+      if (tx < g.x0 + 1) tx = g.x0 + 1;
+      labelChip(cr, buf, tx, g.y0 + g.s - 5);
+    }
+    for (double val = std::ceil(v.dbBot / stepY) * stepY; val <= v.dbTop + 1e-9; val += stepY) {
+      double y = yOf(val);
+      if (y < g.y0 + 10 || y > g.y0 + g.s - 18) continue;
+      // la banda superior la ocupan los chips de info/leyenda: si una etiqueta
+      // cae ahí, se omite (si no, el "0" parece el principio de la info, 1-dic)
+      if (y < g.y0 + 112) continue;
+      snprintf(buf, sizeof buf, "%.0f", val);
+      labelChip(cr, buf, g.x0 + 5, y - 3);
+    }
+    // chip 1:1 junto al extremo superior de la diagonal
+    if (ub > ua) {
+      labelChip(cr, "1:1", std::max(g.x0 + 4.0, xOf(ub) - 34), std::min(g.y0 + g.s - 8, yOf(ub) + 16));
     }
     if (!c.info.empty() && c.mode == MeasMode::Transfer) {
       cairo_set_font_size(cr, 12);
-      labelChip(cr, c.info.c_str(), 24, 44);
+      // x0+40: dejamos libre la columna de etiquetas del eje Y (si no, el "0"
+      // del eje se fusiona con la info, visto 1-dic)
+      labelChip(cr, c.info.c_str(), g.x0 + 40, g.y0 + 44);
       if (c.progress < 1.0) {
+        // progreso abajo-derecha: arriba choca con la info (larga) — visto 1-dic
         snprintf(buf, sizeof buf, "barriendo… %3.0f%%", 100.0 * c.progress);
-        labelChip(cr, buf, w - 160, 28);
+        labelChip(cr, buf, g.x0 + g.s - 160, g.y0 + g.s - 26);
       }
     }
-    // leyenda breve (bajo la info: si se pega al borde inferior tapa las
-    // etiquetas del eje X, error visto 1-dic)
+    // leyenda breve (bajo la info: si se pega al borde tapa las etiquetas,
+    // error visto 1-dic)
     cairo_set_font_size(cr, 11);
-    labelChip(cr, "x: nivel de ENTRADA dB · y: nivel de SALIDA dB", 24, 62);
+    labelChip(cr, "x: nivel de ENTRADA dB - y: nivel de SALIDA dB", g.x0 + 40, g.y0 + 62);
     return FALSE;
   }
 
@@ -603,9 +641,10 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
   if (steps > 3) steps = 3; if (steps < -3) steps = -3;
   double k = std::pow(0.8, steps);   // >1 acerca, <1 aleja
 
-  if (S.mode == MODE_TRANSFER) {   // ejes dB lineales: zoom con mapa lineal
-    double cx = v.f1 + (ev->x - 0.5) / (al.width - 1) * (v.f2 - v.f1);
-    double cy = v.dbTop - (ev->y - 0.5) / (al.height - 1) * (v.dbTop - v.dbBot);
+  if (S.mode == MODE_TRANSFER) {   // ejes dB lineales sobre el CUADRADO inscrito
+    SqGeom g = transferGeom(al.width, al.height);
+    double cx = v.f1 + (ev->x - g.x0 - 0.5) / (g.s - 1) * (v.f2 - v.f1);
+    double cy = v.dbTop - (ev->y - g.y0 - 0.5) / (g.s - 1) * (v.dbTop - v.dbBot);
     v.f1 = cx + (v.f1 - cx) * k; v.f2 = cx + (v.f2 - cx) * k;
     v.dbTop = cy + (v.dbTop - cy) * k; v.dbBot = cy + (v.dbBot - cy) * k;
     clampView(v);
@@ -653,12 +692,18 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
     else if (S.mode == MODE_THD) v = DEF_THD; else v = DEF_EQ;
       v.f2 = std::min(v.f2, S.sampleRate / 2.0);
     } else if (dx > 12 && dy > 12 && S.mode == MODE_TRANSFER) {
-      // zoom a la selección con ejes dB lineales
+      // zoom a la selección: ejes dB lineales sobre el CUADRADO inscrito
       GtkAllocation al; gtk_widget_get_allocation(area, &al);
-      auto invX = [&](double px) { return v.f1 + (px - 0.5) / (al.width - 1) * (v.f2 - v.f1); };
-      auto invY = [&](double py) { return v.dbTop - (py - 0.5) / (al.height - 1) * (v.dbTop - v.dbBot); };
-      v.f1 = invX(std::min(S.dX0, S.dX1)); v.f2 = invX(std::max(S.dX0, S.dX1));
-      v.dbTop = invY(std::min(S.dY0, S.dY1)); v.dbBot = invY(std::max(S.dY0, S.dY1));
+      SqGeom g = transferGeom(al.width, al.height);
+      auto invX = [&](double px) { return v.f1 + (px - g.x0 - 0.5) / (g.s - 1) * (v.f2 - v.f1); };
+      auto invY = [&](double py) { return v.dbTop - (py - g.y0 - 0.5) / (g.s - 1) * (v.dbTop - v.dbBot); };
+      // la selección se limita al cuadrado (fuera no hay datos)
+      double px0 = std::max(std::min(S.dX0, S.dX1), g.x0), px1 = std::min(std::max(S.dX0, S.dX1), g.x0 + g.s);
+      double py0 = std::max(std::min(S.dY0, S.dY1), g.y0), py1 = std::min(std::max(S.dY0, S.dY1), g.y0 + g.s);
+      if (px1 - px0 > 8 && py1 - py0 > 8) {
+        v.f1 = invX(px0); v.f2 = invX(px1);
+        v.dbTop = invY(py0); v.dbBot = invY(py1);
+      }
     } else if (dx > 12 && dy > 12) {      // abajo-derecha = zoom a la selección
       Mapper m; GtkAllocation al; gtk_widget_get_allocation(area, &al);
       m.w = al.width; m.h = al.height;
@@ -1061,7 +1106,7 @@ static void pushTransfer() {
   if (from != lastFrom || to != lastTo) {
     lastFrom = from; lastTo = to;
     if (to < from) std::swap(from, to);
-    S.tr = {from, to, to + 6.0, from - 6.0};
+    S.tr = {from, to, to, from};   // spans iguales X=Y → rejilla en cuadros
   }
 }
 static void onSpinChanged(GtkEditable *, gpointer) {
