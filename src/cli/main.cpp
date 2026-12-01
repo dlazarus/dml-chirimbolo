@@ -145,6 +145,31 @@ int main(int argc, char **argv) {
           if (k < c.a.size()) printf("  %6.0f Hz: %+.2f dB  fase %+.1f°\n", f, c.a[k], c.pha[k]);
         }
       }
+    } else if (meas == "transfer") {
+      double f = getenv("CHIRIMBOLO_TR_F") ? atof(getenv("CHIRIMBOLO_TR_F")) : 1000.0;
+      double from = getenv("CHIRIMBOLO_TR_FROM") ? atof(getenv("CHIRIMBOLO_TR_FROM")) : -60.0;
+      double to = getenv("CHIRIMBOLO_TR_TO") ? atof(getenv("CHIRIMBOLO_TR_TO")) : 0.0;
+      double step = getenv("CHIRIMBOLO_TR_STEP") ? atof(getenv("CHIRIMBOLO_TR_STEP")) : 6.0;
+      double ms = getenv("CHIRIMBOLO_TR_MS") ? atof(getenv("CHIRIMBOLO_TR_MS")) : 200.0;
+      if (getenv("CHIRIMBOLO_MS")) e.setMs(true);
+      e.setMode(MeasMode::Transfer);
+      e.setTransfer(f, from, to, step, ms);
+      e.setRunning(true);
+      Curves c;
+      for (int i = 0; i < 600; ++i) {
+        c = e.snapshot();
+        if (c.serial && c.mode == MeasMode::Transfer && c.progress >= 1.0) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      }
+      e.setRunning(false);
+      printf("\n[TRANSFER] %s\n", c.info.c_str());
+      printf("  in_dB   out_up   out_dn   (gain_up)\n");
+      for (size_t i = 0; i < c.x.size(); ++i) {
+        double g = std::isfinite(c.a[i]) ? c.a[i] - c.x[i] : NAN;
+        printf("  %+7.1f  %8.2f  %8.2f   %+6.2f\n", c.x[i],
+               std::isfinite(c.a[i]) ? c.a[i] : -999.0,
+               std::isfinite(c.b[i]) ? c.b[i] : -999.0, g);
+      }
     } else if (meas == "dyn") {
       double db[3] = {0.0, 0.0, -20.0}, du[3] = {0.0, 1.0, 4.0};
       if (const char *p = getenv("CHIRIMBOLO_PRE_DB")) { db[0] = atof(p); du[0] = 0.5; }

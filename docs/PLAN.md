@@ -135,6 +135,25 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   - Nota: `/opt/REAPER/Plugins/FX/*.vst.so` son **VST2** (reatune, reaeq,
     reacomp, reasynth…). Para medirlos hace falta un backend VST2 (SDK propio) —
     apuntado en m9 junto a VST3.
+- [x] **m8.7 Curva de transferencia (dinámica I/O)** — 01-dic: nueva pestaña
+  **Transferencia**: nivel de ENTRADA (eje X) vs nivel de SALIDA (eje Y), ejes
+  dB LINEALES, rejilla y **diagonal 1:1** punteada (la pendiente de la curva
+  respecto a la diagonal = ratio; rodilla = tipo de codo). Método estándar
+  (Plugin Doctor «Ramp» + «compression curve» de Audio Precision): **senoidal**
+  de frecuencia fija (def. 1 kHz) con el NIVEL barrido en pasos (def. −100→0 dB,
+  paso 1 dB); por punto: 60 % del tiempo de ASENTAMIENTO (debe ser > ataque;
+  si se mide antes de asentar la lectura es falsa) y 40 % de medición PEAK de
+  salida (ms/punto editable, def. 1000). La rampa SUBE (curva azul = rama de
+  ataque) y BAJA (rojo = release): la separación entre ambas = histéresis
+  (clave en puertas con histéresis). Guardada (store) en gris discontinuo.
+  Zoom ctrl+rueda y a rectángulo con mapa LINEAL (ojo: clampView tiene rama
+  especial para Transferencia — los ejes son dB, no Hz: sin topes de Nyquist).
+  Headless: `CHIRIMBOLO_MEASURE=transfer` (tabla in→out↑/out↓ + ganancia).
+  Verificado dml1073: plano 0 dB de ganancia hasta ~−12 dB, rodilla tanh hasta
+  −6,2 dB de salida con 0 dB de entrada; sube=baja (tanh sin memoria ✓) y en
+  GUI barrido punto a punto con progreso. La barrida de NIVEL (no de frecuencia)
+  es lo que da la curva; los barridos log-Farina son para lo lineal y aquí NO
+  sirven.
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 

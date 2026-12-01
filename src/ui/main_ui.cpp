@@ -34,7 +34,7 @@ using namespace chirimbolo;
 // ---------------------------------------------------------------------------
 // estado global de la app
 // ---------------------------------------------------------------------------
-enum Mode { MODE_EQ = 0, MODE_DYN = 1, MODE_THD = 2 };
+enum Mode { MODE_EQ = 0, MODE_DYN = 1, MODE_THD = 2, MODE_TRANSFER = 3 };
 
 struct View {
   double f1 = 20.0, f2 = 20000.0;   // Hz (eje X log)
@@ -43,6 +43,8 @@ struct View {
 
 static const View DEF_EQ  = {20.0, 20000.0,  20.0, -20.0};
 static const View DEF_THD = {20.0, 20000.0,  10.0, -90.0};
+// Transferencia: f1/f2 = dB de ENTRADA (eje X), dbTop/dbBot = dB de SALIDA (eje Y)
+static const View DEF_TRANSFER = {-100.0, 0.0, 6.0, -104.0};
 static const double PHASE_TOP = 180.0, PHASE_BOT = -180.0;
 
 struct AppState {
@@ -59,7 +61,7 @@ struct AppState {
   uint32_t guiW = 0, guiH = 0;
   // controles
   GtkWidget *openBtn = nullptr, *ejectBtn = nullptr, *guiBtn = nullptr;
-  GtkWidget *modeBtn[3] = {};
+  GtkWidget *modeBtn[4] = {};
   GtkWidget *lrBtn[2] = {};        // 0 = LR, 1 = M/S (grupo radio)
   GtkWidget *srcBtn[2] = {};       // 0 = impulso, 1 = barrido (grupo radio)
   GtkWidget *statusBar = nullptr;
@@ -80,9 +82,11 @@ struct AppState {
   GtkWidget *dynFreq = nullptr, *dynDb1 = nullptr, *dynT1 = nullptr,
             *dynDb2 = nullptr, *dynT2 = nullptr;
   GtkWidget *dynPreDb = nullptr, *dynPreT = nullptr;
+  GtkWidget *trFreq = nullptr, *trFrom = nullptr, *trTo = nullptr,
+            *trStep = nullptr, *trMs = nullptr;
   GtkWidget *eqLvl = nullptr;
   // vistas / zoom
-  View eq{DEF_EQ}, thd{DEF_THD};
+  View eq{DEF_EQ}, thd{DEF_THD}, tr{DEF_TRANSFER};
   bool dragging = false;
   double dX0 = 0, dY0 = 0, dX1 = 0, dY1 = 0;
   std::string lastDir;
@@ -90,14 +94,25 @@ struct AppState {
 
 static AppState S;
 
-static View &curView() { return S.mode == MODE_THD ? S.thd : S.eq; }
-static const View &curViewC() { return S.mode == MODE_THD ? S.thd : S.eq; }
+static View &curView() {
+  if (S.mode == MODE_TRANSFER) return S.tr;
+  return S.mode == MODE_THD ? S.thd : S.eq;
+}
+static const View &curViewC() {
+  if (S.mode == MODE_TRANSFER) return S.tr;
+  return S.mode == MODE_THD ? S.thd : S.eq;
+}
 static void resetView() {
-  S.eq = DEF_EQ; S.thd = DEF_THD;
+  S.eq = DEF_EQ; S.thd = DEF_THD; S.tr = DEF_TRANSFER;
   S.eq.f2 = std::min(S.eq.f2, S.sampleRate / 2.0);
   S.thd.f2 = std::min(S.thd.f2, S.sampleRate / 2.0);
 }
 static void clampView(View &v) {
+  if (S.mode == MODE_TRANSFER) {   // ejes en dB, NO en Hz: sin límites de Nyquist
+    if (v.f2 - v.f1 < 2.0) v.f2 = v.f1 + 2.0;
+    if (v.dbBot >= v.dbTop) v.dbBot = v.dbTop - 1.0;
+    return;
+  }
   const double nyq = S.sampleRate / 2.0;
   if (v.f1 < 1.0) v.f1 = 1.0;
   if (v.f2 > nyq) v.f2 = nyq;
@@ -310,6 +325,114 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
     return FALSE;
   }
 
+  // ---- TRANSFERENCIA: entrada (dB) vs salida (dB), ejes LINEALES ----
+  if (S.mode == MODE_TRANSFER) {
+    const View &v = S.tr;
+    auto xOf = [&](double db) { return (db - v.f1) / (v.f2 - v.f1) * (w - 1) + 0.5; };
+    auto yOf = [&](double db) { return (v.dbTop - db) / (v.dbTop - v.dbBot) * (h - 1) + 0.5; };
+
+    cairo_set_line_width(cr, 1.0);
+    double stepX = niceStep((v.f2 - v.f1) / 10.0);
+    for (double val = std::ceil(v.f1 / stepX) * stepX; val <= v.f2 + 1e-9; val += stepX) {
+      bool major = std::fabs(val) < 1e-9;
+      cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.9 : 0.35);
+      if (major) cairo_set_line_width(cr, 1.4);
+      cairo_move_to(cr, xOf(val), 0); cairo_line_to(cr, xOf(val), h); cairo_stroke(cr);
+      cairo_set_line_width(cr, 1.0);
+    }
+    double stepY = niceStep((v.dbTop - v.dbBot) / 8.0);
+    for (double val = std::ceil(v.dbBot / stepY) * stepY; val <= v.dbTop + 1e-9; val += stepY) {
+      bool major = std::fabs(val) < 1e-9;
+      cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, major ? 0.9 : 0.35);
+      if (major) cairo_set_line_width(cr, 1.4);
+      cairo_move_to(cr, 0, yOf(val)); cairo_line_to(cr, w, yOf(val)); cairo_stroke(cr);
+      cairo_set_line_width(cr, 1.0);
+    }
+
+    // diagonal de unidad 1:1 (salida = entrada): la pendiente de la curva
+    // respecto a esta diagonal es el ratio (pendiente 0.5 = 2:1)
+    double ua = std::max(v.f1, v.dbBot), ub = std::min(v.f2, v.dbTop);
+    if (ub > ua) {
+      cairo_set_source_rgba(cr, 0.55, 0.55, 0.55, 0.8);
+      double dash[2] = {7, 5}; cairo_set_dash(cr, dash, 2, 0);
+      cairo_move_to(cr, xOf(ua), yOf(ua)); cairo_line_to(cr, xOf(ub), yOf(ub)); cairo_stroke(cr);
+      cairo_set_dash(cr, nullptr, 0, 0);
+      cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+      cairo_set_font_size(cr, 11);
+      labelChip(cr, "1:1", xOf(ub) - 34, yOf(ub) + 16);
+    }
+
+    // etiquetas de ejes
+    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr, 11);
+    char buf[32];
+    double lastLblX = -1e9;
+    for (double val = std::ceil(v.f1 / stepX) * stepX; val <= v.f2 + 1e-9; val += stepX) {
+      double x = xOf(val);
+      if (x - lastLblX < 34) continue;
+      lastLblX = x;
+      snprintf(buf, sizeof buf, "%.0f", val);
+      cairo_text_extents_t te; cairo_text_extents(cr, buf, &te);
+      double tx = x + 3;
+      if (tx + te.x_advance > w - 2) tx = w - 2 - te.x_advance;
+      labelChip(cr, buf, tx, h - 5);
+    }
+    for (double val = std::ceil(v.dbBot / stepY) * stepY; val <= v.dbTop + 1e-9; val += stepY) {
+      double y = yOf(val);
+      if (y < 10 || y > h - 18) continue;
+      snprintf(buf, sizeof buf, "%.0f", val);
+      labelChip(cr, buf, 5, y - 3);
+    }
+
+    const Curves &c = S.cur;
+    auto plotTr = [&](const std::vector<double> &xs, const std::vector<float> &ys,
+                      double r, double g, double b, bool dashed) {
+      if (ys.empty() || xs.size() != ys.size()) return;
+      cairo_set_line_width(cr, 1.6);
+      cairo_set_source_rgba(cr, r, g, b, 0.95);
+      if (dashed) { double pat[2] = {6, 4}; cairo_set_dash(cr, pat, 2, 0); }
+      else cairo_set_dash(cr, nullptr, 0, 0);
+      bool started = false;
+      for (size_t i = 0; i < xs.size(); ++i) {
+        if (!std::isfinite(ys[i]) || !std::isfinite(xs[i])) { started = false; continue; }
+        double x = xOf(xs[i]), y = yOf(ys[i]);
+        if (y < -40) y = -40; if (y > h + 40) y = h + 40;
+        if (!started) { cairo_move_to(cr, x, y); started = true; } else cairo_line_to(cr, x, y);
+      }
+      cairo_stroke(cr);
+      cairo_set_dash(cr, nullptr, 0, 0);
+    };
+    if (S.stored && S.stored->n && S.stored->mode == MeasMode::Transfer) {
+      plotTr(S.stored->x, S.stored->a, 0.5, 0.5, 0.5, true);
+      plotTr(S.stored->x, S.stored->b, 0.7, 0.6, 0.4, true);
+    }
+    if (c.mode == MeasMode::Transfer && c.n > 1) {
+      plotTr(c.x, c.a, 0.10, 0.35, 0.85, false);   // rampa QUE SUBE: azul (ataque)
+      plotTr(c.x, c.b, 0.80, 0.25, 0.10, false);   // rampa que BAJA: rojo (release)
+    } else {
+      cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+      cairo_set_font_size(cr, 16);
+      const char *msg = "Pulsa marcha para medir la curva de transferencia";
+      cairo_text_extents_t te; cairo_text_extents(cr, msg, &te);
+      cairo_set_source_rgb(cr, 0.45, 0.30, 0.10);
+      cairo_move_to(cr, (w - te.x_advance) / 2.0, h * 0.42);
+      cairo_show_text(cr, msg);
+    }
+    if (!c.info.empty() && c.mode == MeasMode::Transfer) {
+      cairo_set_font_size(cr, 12);
+      labelChip(cr, c.info.c_str(), 24, 44);
+      if (c.progress < 1.0) {
+        snprintf(buf, sizeof buf, "barriendo… %3.0f%%", 100.0 * c.progress);
+        labelChip(cr, buf, w - 160, 28);
+      }
+    }
+    // leyenda breve (bajo la info: si se pega al borde inferior tapa las
+    // etiquetas del eje X, error visto 1-dic)
+    cairo_set_font_size(cr, 11);
+    labelChip(cr, "x: nivel de ENTRADA dB · y: nivel de SALIDA dB", 24, 62);
+    return FALSE;
+  }
+
   // ---- modos de frecuencia (EQ y THD) ----
   const View &v = curViewC();
   const bool phase = (S.mode == MODE_EQ && S.cur.viewPhase);
@@ -466,11 +589,6 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
   if (!(ev->state & GDK_CONTROL_MASK)) return FALSE;   // solo ctrl+rueda
   GtkAllocation al; gtk_widget_get_allocation(area, &al);
   View &v = curView();
-  Mapper m; m.w = al.width; m.h = al.height;
-  bool phase = (S.mode == MODE_EQ && S.cur.viewPhase);
-  m.f1 = v.f1; m.f2 = v.f2; m.phase = phase;
-  m.v1 = phase ? PHASE_TOP : v.dbTop;
-  m.v2 = phase ? PHASE_BOT : v.dbBot;
 
   // Rueda: NO se pide GDK_SMOOTH_SCROLL_MASK porque bajo Mutter/XWayland llega
   // como SMOOTH con delta_y = 0 (sin signo) → UP/DOWN discretos. Se aceptan
@@ -484,6 +602,21 @@ static gboolean onGraphScroll(GtkWidget *area, GdkEventScroll *ev, gpointer) {
   if (steps == 0.0) return FALSE;
   if (steps > 3) steps = 3; if (steps < -3) steps = -3;
   double k = std::pow(0.8, steps);   // >1 acerca, <1 aleja
+
+  if (S.mode == MODE_TRANSFER) {   // ejes dB lineales: zoom con mapa lineal
+    double cx = v.f1 + (ev->x - 0.5) / (al.width - 1) * (v.f2 - v.f1);
+    double cy = v.dbTop - (ev->y - 0.5) / (al.height - 1) * (v.dbTop - v.dbBot);
+    v.f1 = cx + (v.f1 - cx) * k; v.f2 = cx + (v.f2 - cx) * k;
+    v.dbTop = cy + (v.dbTop - cy) * k; v.dbBot = cy + (v.dbBot - cy) * k;
+    clampView(v);
+    gtk_widget_queue_draw(S.graph);
+    return TRUE;
+  }
+  Mapper m; m.w = al.width; m.h = al.height;
+  bool phase = (S.mode == MODE_EQ && S.cur.viewPhase);
+  m.f1 = v.f1; m.f2 = v.f2; m.phase = phase;
+  m.v1 = phase ? PHASE_TOP : v.dbTop;
+  m.v2 = phase ? PHASE_BOT : v.dbBot;
 
   double fc = m.invF(ev->x), vc = m.invV(ev->y);
   double lf = std::log10(v.f1), l2 = std::log10(v.f2), lcf = std::log10(fc);
@@ -516,8 +649,16 @@ static gboolean onGraphButton(GtkWidget *area, GdkEventButton *ev, gpointer) {
     View &v = curView();
     double dx = ev->x - S.dX0, dy = ev->y - S.dY0;
     if (dx < -12 && dy < -12) {           // arriba-izquierda = restablecer
-      if (S.mode == MODE_THD) v = DEF_THD; else v = DEF_EQ;
+      if (S.mode == MODE_TRANSFER) v = DEF_TRANSFER;
+    else if (S.mode == MODE_THD) v = DEF_THD; else v = DEF_EQ;
       v.f2 = std::min(v.f2, S.sampleRate / 2.0);
+    } else if (dx > 12 && dy > 12 && S.mode == MODE_TRANSFER) {
+      // zoom a la selección con ejes dB lineales
+      GtkAllocation al; gtk_widget_get_allocation(area, &al);
+      auto invX = [&](double px) { return v.f1 + (px - 0.5) / (al.width - 1) * (v.f2 - v.f1); };
+      auto invY = [&](double py) { return v.dbTop - (py - 0.5) / (al.height - 1) * (v.dbTop - v.dbBot); };
+      v.f1 = invX(std::min(S.dX0, S.dX1)); v.f2 = invX(std::max(S.dX0, S.dX1));
+      v.dbTop = invY(std::min(S.dY0, S.dY1)); v.dbBot = invY(std::max(S.dY0, S.dY1));
     } else if (dx > 12 && dy > 12) {      // abajo-derecha = zoom a la selección
       Mapper m; GtkAllocation al; gtk_widget_get_allocation(area, &al);
       m.w = al.width; m.h = al.height;
@@ -707,7 +848,7 @@ static void showPluginWindow() {
 static void syncControlSensitivity();
 static void applyEngineMode();
 static void applyQualFromCombo();
-static void pushThd(); static void pushDyn(); static void pushEq();
+static void pushThd(); static void pushDyn(); static void pushEq(); static void pushTransfer();
 static void setStatus(const char *msg) {
   if (S.statusBar) gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
 }
@@ -773,7 +914,7 @@ static bool loadPlugin(const std::string &path) {
   S.eng = new Engine(*S.be);
   S.eng->start();
   applyEngineMode();
-  pushThd(); pushDyn(); pushEq();
+  pushThd(); pushDyn(); pushEq(); pushTransfer();
   if (S.fftCombo) {
     gchar *t = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(S.fftCombo));
     if (t) { S.eng->setFftSize((uint32_t)atoi(t)); g_free(t); }
@@ -875,12 +1016,15 @@ static void applyEngineMode() {
   switch (S.mode) {
     case MODE_EQ:  m = S.srcSweep ? MeasMode::EqSweep : MeasMode::EqImpulse; break;
     case MODE_DYN: m = MeasMode::Dyn; break;
+    case MODE_TRANSFER: m = MeasMode::Transfer; break;
     default:       m = MeasMode::Thd; break;
   }
   S.eng->setMode(m);
-  if (S.paramStack)
-    gtk_stack_set_visible_child_name(GTK_STACK(S.paramStack),
-      S.mode == MODE_THD ? "thd" : (S.mode == MODE_DYN ? "dyn" : "eq"));
+  if (S.paramStack) {
+    const char *which = S.mode == MODE_THD ? "thd" : (S.mode == MODE_DYN ? "dyn"
+                      : (S.mode == MODE_TRANSFER ? "tr" : "eq"));
+    gtk_stack_set_visible_child_name(GTK_STACK(S.paramStack), which);
+  }
 }
 
 static void pushThd() {
@@ -903,7 +1047,27 @@ static void pushEq() {
   if (!S.eng || !S.eqLvl) return;
   S.eng->setImpulseDb(gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.eqLvl)));
 }
-static void onSpinChanged(GtkEditable *, gpointer) { pushThd(); pushDyn(); pushEq(); }
+static void pushTransfer() {
+  if (!S.eng || !S.trFreq) return;
+  double from = gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.trFrom));
+  double to   = gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.trTo));
+  S.eng->setTransfer(gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.trFreq)),
+                     from, to,
+                     gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.trStep)),
+                     gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.trMs)));
+  // si cambia el rango barrido, la vista se adapta (solo entonces: si el
+  // usuario ha hecho zoom, no se lo pisamos en cada cambio de spin)
+  static double lastFrom = 1e30, lastTo = 1e30;
+  if (from != lastFrom || to != lastTo) {
+    lastFrom = from; lastTo = to;
+    if (to < from) std::swap(from, to);
+    S.tr = {from, to, to + 6.0, from - 6.0};
+  }
+}
+static void onSpinChanged(GtkEditable *, gpointer) {
+  pushThd(); pushDyn(); pushEq(); pushTransfer();
+  if (S.graph) gtk_widget_queue_draw(S.graph);
+}
 
 static void applyQualFromCombo() {
   if (!S.eng || !S.qualCombo) return;
@@ -968,6 +1132,27 @@ static void buildParamRow(GtkWidget *box) {
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynT2, FALSE, FALSE, 2);
   gtk_stack_add_named(GTK_STACK(S.paramStack), dynBox, "dyn");
 
+  GtkWidget *trBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_box_pack_start(GTK_BOX(trBox), gtk_label_new("frecuencia Hz:"), FALSE, FALSE, 2);
+  S.trFreq = makeSpin(20, 20000, 10, 1000);
+  gtk_box_pack_start(GTK_BOX(trBox), S.trFreq, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(trBox), gtk_label_new("desde dB:"), FALSE, FALSE, 2);
+  S.trFrom = makeSpin(-160, 12, 1, -100);
+  gtk_box_pack_start(GTK_BOX(trBox), S.trFrom, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(trBox), gtk_label_new("hasta dB:"), FALSE, FALSE, 2);
+  S.trTo = makeSpin(-160, 24, 1, 0);
+  gtk_box_pack_start(GTK_BOX(trBox), S.trTo, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(trBox), gtk_label_new("paso dB:"), FALSE, FALSE, 2);
+  S.trStep = makeSpin(0.1, 12, 0.5, 1.0);
+  gtk_box_pack_start(GTK_BOX(trBox), S.trStep, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(trBox), gtk_label_new("ms/punto:"), FALSE, FALSE, 2);
+  S.trMs = makeSpin(100, 5000, 100, 1000);
+  gtk_box_pack_start(GTK_BOX(trBox), S.trMs, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(trBox), gtk_label_new(
+    "(asienta 60% y mide 40% en cada punto: ms/punto > ataque · ↑azul / ↓rojo = histéresis)"),
+    FALSE, FALSE, 6);
+  gtk_stack_add_named(GTK_STACK(S.paramStack), trBox, "tr");
+
   gtk_box_pack_start(GTK_BOX(box), S.paramStack, FALSE, FALSE, 2);
 }
 
@@ -986,7 +1171,7 @@ static void syncControlSensitivity() {
   bool eq = have && S.mode == MODE_EQ;
   if (S.ejectBtn) gtk_widget_set_sensitive(S.ejectBtn, have);
   if (S.guiBtn)   gtk_widget_set_sensitive(S.guiBtn, have);
-  for (int i = 0; i < 3; ++i) if (S.modeBtn[i]) gtk_widget_set_sensitive(S.modeBtn[i], have);
+  for (int i = 0; i < 4; ++i) if (S.modeBtn[i]) gtk_widget_set_sensitive(S.modeBtn[i], have);
   for (int i = 0; i < 2; ++i) {
     if (S.lrBtn[i])  gtk_widget_set_sensitive(S.lrBtn[i], have);
     if (S.srcBtn[i]) gtk_widget_set_sensitive(S.srcBtn[i], eq);
@@ -1105,9 +1290,10 @@ static void buildTopBar(GtkWidget *box) {
   // --- modos (grupo exclusivo) ---
   S.modeBtn[MODE_EQ]  = makeRadioBtn("EQ", nullptr, G_CALLBACK(onModeToggled), (gpointer)(gintptr)MODE_EQ);
   S.modeBtn[MODE_DYN] = makeRadioBtn("Dinámica", S.modeBtn[MODE_EQ], G_CALLBACK(onModeToggled), (gpointer)(gintptr)MODE_DYN);
+  S.modeBtn[MODE_TRANSFER] = makeRadioBtn("Transferencia", S.modeBtn[MODE_EQ], G_CALLBACK(onModeToggled), (gpointer)(gintptr)MODE_TRANSFER);
   S.modeBtn[MODE_THD] = makeRadioBtn("THD", S.modeBtn[MODE_EQ], G_CALLBACK(onModeToggled), (gpointer)(gintptr)MODE_THD);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(S.modeBtn[MODE_EQ]), TRUE);
-  for (int i = 0; i < 3; ++i)
+  for (int i = 0; i < 4; ++i)
     gtk_box_pack_start(GTK_BOX(box), S.modeBtn[i], FALSE, FALSE, 2);
 
   gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 6);

@@ -43,6 +43,14 @@ void Engine::setDyn(double f, const double segDb[3], const double segDurS[3]) {
     dynSegDur_[i] = segDurS[i] > 0.001 ? std::max(0.05, segDurS[i]) : 0.0;
   for (int i = 0; i < 3; ++i) dynSegDb_[i] = segDb[i];
 }
+void Engine::setTransfer(double f, double from, double to, double step, double msPt) {
+  std::lock_guard<std::mutex> g(mtx_);
+  trFreq_ = std::max(5.0, std::min(20000.0, f));
+  if (to < from) std::swap(to, from);
+  trFrom_ = from; trTo_ = to;
+  trStep_ = std::max(0.05, std::min(24.0, step));
+  trMs_ = std::max(100.0, std::min(5000.0, msPt));
+}
 void Engine::setSweepSteps(int s) {
   std::lock_guard<std::mutex> g(mtx_);
   sweepSteps_ = std::max(8, std::min(960, s));
@@ -83,6 +91,7 @@ void Engine::run() {
       case MeasMode::EqSweep:   runEqSweep();   break;
       case MeasMode::Thd:       runThd();       break;
       case MeasMode::Dyn:       runDyn();       break;
+      case MeasMode::Transfer:  runTransfer();  break;
       default: break;
     }
   }
@@ -570,6 +579,128 @@ void Engine::runDyn() {
     cur_.markLabels = {"cambio"};
     cur_.progress = 1.0;
     cur_.serial = ++serial_;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Curva de transferencia ("compresion curve" / dinámica estática):
+// senoidal de frecuencia fija cuyo NIVEL se barre en pasos de X dB, como hace
+// Plugin Doctor (Ramp) y las medidas "compression curve" de Audio Precision.
+// Para cada nivel: 60 % del tiempo por punto de ASENTAMIENTO (más largo que
+// el ataque: error pagado clásico si se mide antes de asentar) y 40 % de
+// medición de la amplitud PEAK de salida. La rampa sube (curva a, azul) y
+// baja (curva b, rojo): la separación entre ambas revela histéresis/release
+// (clavo en puertas con histéresis).
+// ---------------------------------------------------------------------------
+void Engine::runTransfer() {
+  auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
+  const uint32_t block = 256;
+  std::vector<float> buf(block), oL(block), oR(block);
+  float *oC[2] = {oL.data(), oR.data()};
+  float *inC[2] = {buf.data(), buf.data()};  // L=R (mid)
+
+  while (running_ && !quit_) {
+    if (!stillMine(MeasMode::Transfer)) break;
+    double f0, from, to, step, msPt; bool ms;
+    {
+      std::lock_guard<std::mutex> g(mtx_);
+      f0 = trFreq_; from = trFrom_; to = trTo_; step = trStep_; msPt = trMs_; ms = ms_;
+    }
+    double sr = plugin_.sampleRate();
+    bool stereoOut = plugin_.channelsOut() > 1;
+    double f = std::min(f0, sr / 2.0 * 0.9);
+    f = std::max(5.0, f);
+    double dph = 2 * M_PI * f / sr;
+
+    int nPts = int(std::floor((to - from) / step + 1e-9)) + 1;
+    nPts = std::max(2, std::min(1200, nPts));
+
+    // tiempos por punto: 60 % asentamiento + 40 % medición (en bloques)
+    uint32_t settleB = uint32_t(sr * msPt * 0.0006 / block); if (!settleB) settleB = 1;
+    uint32_t measB   = uint32_t(sr * msPt * 0.0004 / block); if (!measB) measB = 1;
+
+    std::vector<double> xs(nPts);
+    std::vector<float> up(nPts, NAN), dn(nPts, NAN);
+    for (int i = 0; i < nPts; ++i) xs[i] = from + i * step;
+
+    {
+      std::lock_guard<std::mutex> g(mtx_);
+      cur_.mode = MeasMode::Transfer;
+      cur_.n = (uint32_t)nPts;
+      cur_.x = xs; cur_.a = up; cur_.b = dn;
+      cur_.pha.clear(); cur_.phb.clear();
+      cur_.viewPhase = false;
+      cur_.marks.clear(); cur_.markLabels.clear();
+      cur_.progress = 0.0;
+      cur_.info = "";
+      cur_.serial = ++serial_;
+    }
+
+    plugin_.reset();
+    double ph = 0;
+    bool restartSr = false;
+
+    auto measurePoint = [&](double dbIn, double &outDb) {
+      double amp = db2lin(dbIn);
+      auto fillAndProcess = [&](bool track, double &pk) {
+        for (uint32_t j = 0; j < block; ++j) {
+          buf[j] = (float)(amp * std::sin(ph));
+          ph += dph; if (ph > 2 * M_PI) ph -= 2 * M_PI;
+        }
+        plugin_.drainPluginEvents();
+        plugin_.process(inC, oC, block);
+        if (track) {
+          for (uint32_t j = 0; j < block; ++j) {
+            float s = (ms && stereoOut) ? 0.5f * (oL[j] + oR[j]) : oL[j];
+            double a = std::fabs(s);
+            if (a > pk) pk = a;
+          }
+        }
+      };
+      for (uint32_t b = 0; b < settleB; ++b) { fillAndProcess(false, outDb); if (quit_) return; }
+      double pk = 0;
+      for (uint32_t b = 0; b < measB; ++b) { fillAndProcess(true, pk); if (quit_) return; }
+      outDb = 20.0 * std::log10(pk > 1e-9 ? pk : 1e-9);
+    };
+
+    auto publish = [&](double prog) {
+      char info[256];
+      snprintf(info, sizeof info,
+               "senoidal %.0f Hz · rampa %+.0f→%+.0f dB · paso %.2f dB · %.0f ms/pto · ↑sube (azul) ↓baja (rojo): la separación = histéresis/release",
+               f, from, to, step, msPt);
+      std::lock_guard<std::mutex> g(mtx_);
+      cur_.mode = MeasMode::Transfer;
+      cur_.n = (uint32_t)nPts;
+      cur_.x = xs; cur_.a = up; cur_.b = dn;
+      cur_.viewPhase = false;
+      cur_.info = info;
+      cur_.progress = prog;
+      cur_.serial = ++serial_;
+    };
+
+    for (int pass = 0; pass < 2 && running_ && !quit_; ++pass) {
+      for (int k = 0; k < nPts && running_ && !quit_; ++k) {
+        {
+          std::lock_guard<std::mutex> g(mtx_);
+          if (mode_ != MeasMode::Transfer) return;
+          if (srDirty_) { restartSr = true; break; }
+        }
+        int i = pass == 0 ? k : nPts - 1 - k;   // sube, luego baja
+        double outDb = -180.0;
+        measurePoint(xs[i], outDb);
+        if (quit_) return;
+        if (pass == 0) up[i] = (float)outDb; else dn[i] = (float)outDb;
+        publish((pass + double(k + 1) / nPts) / 2.0);
+      }
+      if (restartSr) break;
+    }
+    if (restartSr) continue;   // sr cambió: reactiva el bucle principal y reinicia la rampa
+
+    publish(1.0);
+    // rampa completa: mantener la curva en pantalla y no repetir
+    // instantáneamente — un respiro corto antes de la siguiente pasada
+    for (int s = 0; s < 50 && running_ && !quit_; ++s)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 }
 

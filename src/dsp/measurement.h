@@ -16,13 +16,14 @@
 
 namespace chirimbolo {
 
-enum class MeasMode { EqImpulse, EqSweep, Thd, Dyn };
+enum class MeasMode { EqImpulse, EqSweep, Thd, Dyn, Transfer };
 
 struct Curves {
   MeasMode mode = MeasMode::EqImpulse;
   uint32_t n = 0;
-  std::vector<double> x;     // Hz (EQ) o segundos (Dyn)
-  std::vector<float> a, b;   // canal L/M y R/S (o envolvente entrada/salida en Dyn)
+  std::vector<double> x;     // Hz (EQ), segundos (Dyn) o dB de entrada (Transfer)
+  std::vector<float> a, b;   // canal L/M y R/S (env. entrada/salida en Dyn;
+                             //  rampa↑/rampa↓ en dB de salida en Transfer)
   std::vector<float> pha, phb;  // fase en grados (EQ impulso)
   bool viewPhase = false;
   double progress = 1.0;     // progreso de barrido 0..1
@@ -52,6 +53,9 @@ public:
   void setThd(double freqHz, double levelDb, int harmonics);
   // 3 segmentos (pre opcional: dur[0]<=0 lo desactiva; fuerte=dur[1]; debil=dur[2])
   void setDyn(double freqHz, const double segDb[3], const double segDurS[3]);
+  // Curva de transferencia (dinámica): rampa de nivel de senoidal, x=dB entrada,
+  // a=rampa ascendente (dB salida), b=rampa descendente (histéresis/release)
+  void setTransfer(double freqHz, double dbFrom, double dbTo, double stepDb, double msPerPoint);
   void setSweepSteps(int steps);
   void setSweepPaceMs(int ms);      // descanso por punto: hace el barrido visible
   void requestSampleRate(double sr);   // re-activación en el hilo del motor
@@ -64,6 +68,7 @@ private:
   void runEqSweep();
   void runThd();
   void runDyn();
+  void runTransfer();
 
   PluginBackend &plugin_;
   std::thread th_;
@@ -81,6 +86,7 @@ private:
   double thdFreq_ = 1000.0, thdDb_ = 0.0;
   int harmonics_ = 6;
   double dynFreq_ = 1000.0, dynSegDb_[3] = {0.0, 0.0, -20.0}, dynSegDur_[3] = {0.0, 1.0, 4.0};
+  double trFreq_ = 1000.0, trFrom_ = -100.0, trTo_ = 0.0, trStep_ = 1.0, trMs_ = 1000.0;
   int sweepSteps_ = 120;
   int sweepPaceMs_ = 40;
   bool srDirty_ = false;
