@@ -461,7 +461,9 @@ static gboolean onGraphDraw(GtkWidget *area, cairo_t *cr, gpointer) {
       if (c.progress < 1.0) {
         // progreso abajo-derecha: arriba choca con la info (larga) — visto 1-dic
         snprintf(buf, sizeof buf, "barriendo… %3.0f%%", 100.0 * c.progress);
-        labelChip(cr, buf, g.x0 + g.s - 160, g.y0 + g.s - 26);
+        // base a -46: con -26 la caja del chip tocaba la parte superior de las
+        // etiquetas del eje X (interferencia vista 1-dic)
+        labelChip(cr, buf, g.x0 + g.s - 160, g.y0 + g.s - 46);
       }
     }
     // leyenda breve (bajo la info: si se pega al borde tapa las etiquetas,
