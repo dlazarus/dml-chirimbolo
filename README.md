@@ -1,10 +1,10 @@
 # DML Chirimbolo
 
 > [!WARNING]
-> **Proyecto en desarrollo (preview).** El motor y la GUI funcionan, pero está
-> verde: sin releases todavía, sin estabilidad garantizada y con formato
-> soportado solo parcialmente (CLAP sí; VST2 experimental; VST3/LV2 en el
-> horizonte). Se publica tal cual, con el progreso a la vista.
+> **Proyecto en desarrollo (preview, v0.1.0).** El motor y la GUI funcionan, pero está
+> verde: sin estabilidad garantizada y con formato soportado solo parcialmente
+> (CLAP sí; VST2 experimental; VST3/LV2 en el horizonte). Se publica tal cual, con el
+> progreso a la vista.
 
 > [!NOTE]
 > **Nota del autor:** no sé programar. Esta app está hecha íntegramente con *vibe coding* (la escriben agentes de IA bajo mi dirección, y yo la uso y pruebo). Tampoco soy un experto en GitHub: tenlo en cuenta al leer el código; si abres un issue y tardo en responder, no es desidia — estoy aprendiendo.
@@ -27,12 +27,24 @@ incrustada a la derecha (en la captura la app aún se llamaba "plugdoc", el nomb
 - **Formatos**: CLAP 1.2 (completo) y **VST2** (backend propio vía ABI/SWELL, experimental — los
   plugins que solo funcionan dentro de REAPER, como los Rea* de Cockos, no son cargables fuera de REAPER).
   VST3 y LV2: planificados ([`docs/PLAN.md`](docs/PLAN.md)).
-- **Medidas**: respuesta en frecuencia (barrido log con FFTW3, o impulso/delta), **THD por
-  "grados"** (barrido de nivel), dinámica (envolventes de ataque/release), y comparación: la curva
-  *store* se pinta de gris discontinuo encima de la nueva.
-- **Enrutado**: LR y **M/S real**, con pre-énfasis por tramo y hot-swap de sample rate.
-- **GUI GTK3** (backend X11, va bien bajo XWayland): pestañas EQ/Dinámica/THD, zoom con
-  ctrl+rueda, dos ventanas (app + plugin) y **carga en caliente** (arranca sin plugin).
+- **Medidas** (cuatro pestañas):
+  - **EQ**: respuesta en frecuencia por **impulso** (FFT 8 k–64 k, módulo y fase) o por
+    **barrido log punto a punto coherente** (curva persistente: no se borra, se redibuja
+    sobre sí misma).
+  - **THD**: senoidal coherente con armónicos H2–H6 marcados (y aviso de alias), THD y
+    THD+N, más espectro.
+  - **Dinámica**: envolventes de entrada/salida sobre una señal configurable — silencio
+    inicial + tramo débil + fuerte + débil — con lecturas de ataque/release.
+  - **Transferencia**: **curva de transferencia** entrada→salida (nivel barrido en pasos
+    de dB sobre senoidal, como la «compression curve» de siempre): gráfico **cuadrado**
+    con rejilla de cuadros y diagonal 1:1, rampa que sube (azul) y baja (rojo) para ver
+    la **histéresis** de puertas/expansores.
+  - Comparación en todas: la curva *store* se pinta de gris discontinuo encima de la nueva.
+- **Enrutado**: LR y **M/S real**, hot-swap de sample rate (re-activación del plugin en
+  vuelo).
+- **GUI GTK3** (backend X11, va bien bajo XWayland): zoom en **todas** las pestañas
+  (ctrl+rueda y a rectángulo; arriba-izquierda restablece), dos ventanas (app + plugin) y
+  **carga en caliente** (arranca sin plugin).
 - **CLI de verificación** (`chirimbolo-cli`): cordura de carga, lista de parámetros, rms/pico de
   una senal de prueba — útil como test en cada build.
 

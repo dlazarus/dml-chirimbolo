@@ -1,0 +1,57 @@
+# Changelog — DML Chirimbolo
+
+Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
+
+## v0.1.0 — 2026-12-01
+
+Primera release. Preview: proyecto en desarrollo, publicado tal cual.
+
+### Host de plugins
+- **CLAP 1.2** completo: dlopen → factory → activate/process, params entrantes/salientes,
+  state, y **GUI x11 incrustada** (`set_parent` por XID bajo XWayland, probado con
+  reparent como REAPER).
+- **VST2** experimental: ABI propio sin SDK, `processReplacing`, params, chunks y
+  `effEditOpen(XID)` con secuestro de ventana SWELL. (Los Rea* de Cockos piden el entorno
+  SWELL/LICE de REAPER y no son cargables fuera de REAPER.)
+- Factoría `PluginBackend` por extensión (`.clap`, `.dll/.so` VST2); VST3 y LV2 planificados.
+- **Carga en caliente**: arranca sin plugin; cargar/expulsar/recargar sin reiniciar.
+
+### Motor de medición (offline, más rápido que real, en hilo)
+- **EQ por impulso**: FFT 8 k–64 k, módulo + fase.
+- **EQ por barrido coherente punto a punto**: frecuencia ajustada a bin exacto (sin ventana
+  ni fugas); curva **persistente** — no se borra entre pasadas, se redibuja sobre sí misma.
+- **THD/THD+N** con senoidal coherente: armónicos H2–H6 marcados sobre espectro, aviso de
+  armónicos alias (plegados), definiciones al estilo Plugin Doctor.
+- **Dinámica (envolventes)**: señal configurable — **silencio inicial + débil + fuerte +
+  débil** (def. 1 s + 1 s @ −20 dB + 1 s @ 0 dB + 4 s @ −20 dB) — envolventes pico de
+  entrada/salida a 1 kHz, marcas de cambio y estimación de ataque/release.
+- **Curva de transferencia (entrada→salida)**: barrido de NIVEL de una senoidal (def. 1 kHz,
+  −100→0 dB en pasos de 1 dB, ms/punto editable con 60 % de asentamiento); rampa que sube
+  (azul) y que baja (rojo) para revelar histéresis (puertas/expansores); gráfico
+  **cuadrado** con rejilla de cuadros (mismo paso dB en ambos ejes) y diagonal 1:1;
+  persistente, se redibuja punto a punto sin borrarse.
+- **LR y M/S real** en todas las medidas; **hot-swap de sample rate** (44,1–192 k) con
+  re-activación del plugin dentro del hilo del motor.
+
+### UI (GTK3, backend X11/XWayland)
+- Ventana de análisis maximizada + ventana separada para la GUI del plugin (cerrable sin
+  salir; reencajada justa y colocada a la derecha).
+- Pestañas EQ / Dinámica / THD / Transferencia con fila de parámetros por modo.
+- **Zoom en todas las pestañas**: ctrl+rueda centrado en el cursor, zoom a rectángulo
+  (arrastrar abajo-derecha), restablecer (arrastrar arriba-izquierda); ejes log-Hz/dB en
+  EQ/THD, lineales tiempo/amplitud en Dinámica (con autoajuste de duración mientras no se
+  hace zoom) y lineales dB/dB en el cuadrado de Transferencia.
+- Toggle de fase (grados), combos de FFT y calidad de barrido, botones de modo tipo radio,
+  `store`/`clear` (curva guardada en gris discontinuo).
+
+### CLI de verificación
+- `chirimbolo-cli`: cordura de carga, tabla de parámetros, rms/pico de señal de prueba y
+  medidas headless por variable de entorno (`CHIRIMBOLO_MEASURE=eq|sweep|thd|dyn|transfer`).
+
+### Documentación
+- `README.md`, `docs/METODOLOGIA.md` (qué se mide y cómo), `docs/DECISIONES.md`,
+  `docs/PLAN.md` (hitos m1–m8.10) y `docs/ARRANQUE.md` (reanudar el desarrollo).
+
+### Licencia
+- GPL-3.0-or-later. Proyecto independiente, no afiliado a DDMF; reimplementación desde
+  cero de la metodología de Plugin Doctor (sin código ni datos de DDMF).
