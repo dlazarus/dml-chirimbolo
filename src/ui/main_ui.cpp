@@ -82,7 +82,7 @@ struct AppState {
   GtkWidget *thdFreq = nullptr, *thdLvl = nullptr, *thdNh = nullptr;
   GtkWidget *dynFreq = nullptr, *dynDb1 = nullptr, *dynT1 = nullptr,
             *dynDb2 = nullptr, *dynT2 = nullptr;
-  GtkWidget *dynPreDb = nullptr, *dynPreT = nullptr;
+  GtkWidget *dynSil = nullptr, *dynPreDb = nullptr, *dynPreT = nullptr;
   GtkWidget *trFreq = nullptr, *trFrom = nullptr, *trTo = nullptr,
             *trStep = nullptr, *trMs = nullptr;
   GtkWidget *eqLvl = nullptr;
@@ -1082,6 +1082,7 @@ static void pushThd() {
 }
 static void pushDyn() {
   if (!S.eng || !S.dynFreq) return;
+  S.eng->setDynSilence(gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynSil)));
   double db[3] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynPreDb)),
                   gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb1)),
                   gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb2))};
@@ -1159,11 +1160,15 @@ static void buildParamRow(GtkWidget *box) {
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("frecuencia Hz:"), FALSE, FALSE, 2);
   S.dynFreq = makeSpin(20, 20000, 10, 1000);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynFreq, FALSE, FALSE, 2);
-  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("pre dB:"), FALSE, FALSE, 2);
-  S.dynPreDb = makeSpin(-100, 6, 1, -60);
+  // def. señal: silencio 1 s + debil 1 s + fuerte 1 s + debil 4 s (pedido usuario 1-dic)
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("silencio s (0=off):"), FALSE, FALSE, 2);
+  S.dynSil = makeSpin(0, 30, 0.5, 1.0);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynSil, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("debil 1 dB:"), FALSE, FALSE, 2);
+  S.dynPreDb = makeSpin(-100, 6, 1, -20);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynPreDb, FALSE, FALSE, 2);
-  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("pre s (0=off):"), FALSE, FALSE, 2);
-  S.dynPreT = makeSpin(0, 10, 0.1, 0.0);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("dur s (0=off):"), FALSE, FALSE, 2);
+  S.dynPreT = makeSpin(0, 10, 0.1, 1.0);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynPreT, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("tramo fuerte dB:"), FALSE, FALSE, 2);
   S.dynDb1 = makeSpin(-60, 6, 1, 0);

@@ -171,17 +171,21 @@ int main(int argc, char **argv) {
                std::isfinite(c.b[i]) ? c.b[i] : -999.0, g);
       }
     } else if (meas == "dyn") {
-      double db[3] = {0.0, 0.0, -20.0}, du[3] = {0.0, 1.0, 4.0};
-      if (const char *p = getenv("CHIRIMBOLO_PRE_DB")) { db[0] = atof(p); du[0] = 0.5; }
+      // def. igual que la UI: silencio 1 s + debil(-20) 1 s + fuerte(0) 1 s + debil(-20) 4 s
+      double db[3] = {-20.0, 0.0, -20.0}, du[3] = {1.0, 1.0, 4.0};
+      double sil = getenv("CHIRIMBOLO_SIL_S") ? atof(getenv("CHIRIMBOLO_SIL_S")) : 1.0;
+      if (const char *p = getenv("CHIRIMBOLO_PRE_DB")) { db[0] = atof(p); }
+      if (getenv("CHIRIMBOLO_NO_PRE")) du[0] = 0.0;
       if (getenv("CHIRIMBOLO_MS")) e.setMs(true);
       e.setMode(MeasMode::Dyn);
+      e.setDynSilence(sil);
       e.setDyn(1000.0, db, du);
       e.setRunning(true);
       Curves c;
       for (int i = 0; i < 100; ++i) { c = e.snapshot(); if (c.serial && c.mode == MeasMode::Dyn) break; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
       printf("\n[DYN] %s\n", c.info.c_str());
-      // muestras de envolvente a tiempos clave (entrada vs salida)
-      for (double t : {0.2, 0.5, 0.75, 0.99, 1.05, 1.5, 3.0, 4.9}) {
+      // muestras de envolvente a tiempos clave (silencio 0-1, debil 1-2, fuerte 2-3, debil 3-7)
+      for (double t : {0.5, 1.5, 1.9, 2.1, 2.9, 3.5, 5.0, 6.9}) {
         size_t i = (size_t)(t * 1000);
         if (i < c.a.size())
           printf("  t=%.2fs envIn=%.4f envOut=%.4f (%+.1f dB)\n", t, c.a[i], c.b[i],

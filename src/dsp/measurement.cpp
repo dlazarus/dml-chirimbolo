@@ -51,6 +51,10 @@ void Engine::setTransfer(double f, double from, double to, double step, double m
   trStep_ = std::max(0.05, std::min(24.0, step));
   trMs_ = std::max(100.0, std::min(5000.0, msPt));
 }
+void Engine::setDynSilence(double durS) {
+  std::lock_guard<std::mutex> g(mtx_);
+  dynSil_ = durS > 0.001 ? std::max(0.05, std::min(30.0, durS)) : 0.0;
+}
 void Engine::setSweepSteps(int s) {
   std::lock_guard<std::mutex> g(mtx_);
   sweepSteps_ = std::max(8, std::min(960, s));
@@ -458,9 +462,11 @@ void Engine::runThd() {
 }
 
 // ---------------------------------------------------------------------------
-// Dinámica: 3 segmentos de senoidal (pre opcional + fuerte + débil).
-// Envolvente pico de ENTRADA (referencia) y de SALIDA (M si M/S, si no L),
-// muestreada a 1 kHz. Lecturas de ataque/release estimadas sobre la envolvente.
+// Dinámica: silencio inicial (s; 0=off) + 3 segmentos de senoidal (pre/debil
+// opcional + fuerte + débil). Def.: silencio 1 s + debil 1 s + fuerte 1 s +
+// debil 4 s. Envolvente pico de ENTRADA (referencia) y de SALIDA (M si M/S,
+// si no L), muestreada a 1 kHz. Ataque/release estimados sobre la envolvente
+// de salida de los dos ultimos tramos (fuerte->debil).
 // ---------------------------------------------------------------------------
 void Engine::runDyn() {
   auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
@@ -472,16 +478,18 @@ void Engine::runDyn() {
 
   while (running_ && !quit_) {
       if (!stillMine(MeasMode::Dyn)) break;
-    double f0, db[3], du[3]; bool ms;
+    double f0, db[3], du[3], sil; bool ms;
     {
       std::lock_guard<std::mutex> g(mtx_);
-      f0 = dynFreq_; ms = ms_;
+      f0 = dynFreq_; ms = ms_; sil = dynSil_;
       for (int i = 0; i < 3; ++i) { db[i] = dynSegDb_[i]; du[i] = dynSegDur_[i]; }
     }
     double sr = plugin_.sampleRate();
     bool stereoOut = plugin_.channelsOut() > 1;
-    // segmentos activos: (dur>0)
-    double segDbA[3], segDurA[3]; int nseg = 0;
+    // segmentos activos: silencio (-999 dB → senoidal de amplitud ~0, la envolvente
+    // de entrada marca el suelo) + tramos con dur>0
+    double segDbA[4], segDurA[4]; int nseg = 0;
+    if (sil > 0.001) { segDbA[nseg] = -999.0; segDurA[nseg++] = sil; }
     for (int i = 0; i < 3; ++i) if (du[i] > 0.001) { segDbA[nseg] = db[i]; segDurA[nseg++] = du[i]; }
     if (nseg == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }
     double totalS = 0; for (int i = 0; i < nseg; ++i) totalS += segDurA[i];
@@ -494,7 +502,7 @@ void Engine::runDyn() {
     uint32_t framesPerEnv = total / (nEnv ? nEnv : 1);
     uint32_t eIdx = 0, envN = 0;
     float pkIn = 0, pkOut = 0;
-    double segStart[4]; segStart[0] = 0;
+    double segStart[5]; segStart[0] = 0;
     for (int i = 0; i < nseg; ++i) segStart[i + 1] = segStart[i] + segDurA[i];
 
     for (uint32_t off = 0; off < total; off += block) {
@@ -558,7 +566,10 @@ void Engine::runDyn() {
     {
       char tmp[48];
       for (int i = 0; i < nseg; ++i) {
-        snprintf(tmp, sizeof tmp, "%s%+.0f dB %.1fs", i ? " -> " : "", segDbA[i], segDurA[i]);
+        if (segDbA[i] < -500.0)
+          snprintf(tmp, sizeof tmp, "%ssilencio %.1fs", i ? " -> " : "", segDurA[i]);
+        else
+          snprintf(tmp, sizeof tmp, "%s%+.0f dB %.1fs", i ? " -> " : "", segDbA[i], segDurA[i]);
         strncat(segTxt, tmp, sizeof segTxt - strlen(segTxt) - 1);
       }
     }

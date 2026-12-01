@@ -23,6 +23,8 @@ Input Gain -20..60 etc.), sanity `+2.9 dB`, `salida finita: sí`, `RESULTADO: OK
 ```bash
 CHIRIMBOLO_MEASURE=thd ./build/chirimbolo <plugin> --param 0=40   # THD/THD+N
 CHIRIMBOLO_MEASURE=dyn CHIRIMBOLO_PRE_DB=-60 ./build/chirimbolo <plugin>  # 3 tramos
+   # def.: silencio 1s + debil(-20) 1s + fuerte(0) 1s + debil(-20) 4s
+   # vars: CHIRIMBOLO_SIL_S=<s> (0=off silencio), CHIRIMBOLO_NO_PRE (apaga debil-1)
 CHIRIMBOLO_MEASURE=transfer ./build/chirimbolo <plugin>   # curva entrada vs salida
    # vars: CHIRIMBOLO_TR_F=1000 TR_FROM=-60 TR_TO=0 TR_STEP=6 TR_MS=200 (def. headless)
    # imprime tabla in_dB | out_subiendo | out_bajando | ganancia

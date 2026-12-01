@@ -51,8 +51,10 @@ public:
   void setViewPhase(bool on);
   void setMs(bool ms);
   void setThd(double freqHz, double levelDb, int harmonics);
-  // 3 segmentos (pre opcional: dur[0]<=0 lo desactiva; fuerte=dur[1]; debil=dur[2])
+  // Silencio inicial (s; 0 = off) + 3 segmentos (pre/debil opcional: dur[0]<=0 lo
+  // desactiva; fuerte=dur[1]; debil=dur[2])
   void setDyn(double freqHz, const double segDb[3], const double segDurS[3]);
+  void setDynSilence(double durS);
   // Curva de transferencia (dinámica): rampa de nivel de senoidal, x=dB entrada,
   // a=rampa ascendente (dB salida), b=rampa descendente (histéresis/release)
   void setTransfer(double freqHz, double dbFrom, double dbTo, double stepDb, double msPerPoint);
@@ -85,7 +87,8 @@ private:
   bool ms_ = false;
   double thdFreq_ = 1000.0, thdDb_ = 0.0;
   int harmonics_ = 6;
-  double dynFreq_ = 1000.0, dynSegDb_[3] = {0.0, 0.0, -20.0}, dynSegDur_[3] = {0.0, 1.0, 4.0};
+  double dynFreq_ = 1000.0, dynSegDb_[3] = {-20.0, 0.0, -20.0}, dynSegDur_[3] = {1.0, 1.0, 4.0};
+  double dynSil_ = 1.0;   // silencio inicial (s; 0 = off)
   double trFreq_ = 1000.0, trFrom_ = -100.0, trTo_ = 0.0, trStep_ = 1.0, trMs_ = 1000.0;
   int sweepSteps_ = 120;
   int sweepPaceMs_ = 40;

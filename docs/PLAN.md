@@ -172,6 +172,15 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   GUI barrido punto a punto con progreso. La barrida de NIVEL (no de frecuencia)
   es lo que da la curva; los barridos log-Farina son para lo lineal y aquí NO
   sirven.
+- [x] **m8.9 Dinámica: silencio inicial** — 01-dic (a petición del usuario): la señal
+  de Dinámica arranca con un **tramo de silencio** (spin «silencio s (0=off)», def.
+  1 s; senoidal de amplitud ~0 → la envolvente de entrada marca el suelo). Def.
+  completo: **silencio 1 s + débil 1 s (−20 dB) + fuerte 1 s (0 dB) + débil 4 s
+  (−20 dB)**; el pre/débil-1 pasa a 1 s y −20 dB por defecto (antes 0 s = off).
+  `setDynSilence()` en el motor; el estimador de ataque/release no se ve afectado
+  (usa siempre los dos últimos tramos). Headless `CHIRIMBOLO_MEASURE=dyn` con
+  `CHIRIMBOLO_SIL_S`. Verificado: envolvente 0→0.1→1.0→0.1 con cambios a 1/2/3 s y
+  salida −19.8/−6.2/−19.8 dB; en GUI los tramos y las marcas de discontinuidad OK.
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 
