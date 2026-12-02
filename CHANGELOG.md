@@ -2,7 +2,11 @@
 
 Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
-## Unreleased
+## v0.2.0 — 2026-12-02
+
+Ataque y release con un criterio serio: **constante de tiempo τ (63,2 %)** por defecto,
+selector en la pestaña Dinámica, y un **compresor de referencia con τ conocida** que
+valida la medición de punta a punta (y cazó tres fallos del estimador).
 
 ### Dinámica — criterio de ataque/release seleccionable
 - Nuevo estimador **`tau` (63,2 %)**, ahora **por defecto**: constante de tiempo clásica

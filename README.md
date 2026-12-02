@@ -1,7 +1,7 @@
 # DML Chirimbolo
 
 > [!WARNING]
-> **Proyecto en desarrollo (preview, v0.1.0).** El motor y la GUI funcionan, pero está
+> **Proyecto en desarrollo (preview, v0.2.0).** El motor y la GUI funcionan, pero está
 > verde: sin estabilidad garantizada y con formato soportado solo parcialmente
 > (CLAP sí; VST2 experimental; VST3/LV2 en el horizonte). Se publica tal cual, con el
 > progreso a la vista.
