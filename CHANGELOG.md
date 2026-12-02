@@ -16,10 +16,28 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
   0 ms falso.
 - Selector en la pestaña Dinámica (`criterio:`) y en headless con `CHIRIMBOLO_DYN_CRIT`.
 - Criterios aislados en `src/dsp/dyncrit.{h,cpp}` + batería **`./build/dyncrit-test`**
-  (envolventes exponenciales sintéticas con τ conocida: 10 checks, `TODO OK`).
+  (envolventes exponenciales sintéticas con τ conocida: 17 checks, `TODO OK`).
+- **Tres fallos del estimador corregidos** (cazados con el plugin de referencia):
+  - el punto de partida era el régimen del tramo **anterior**; ahora es la envolvente
+    **justo después del borde** (en un compresor la envolvente salta con la senoidal;
+    con el valor viejo leía 0 ms).
+  - el cambio de tramo se hacía **por bloque** (256 frames = 5,3 ms): la ventana de pico
+    que abarcaba el borde guardaba la cresta anterior y contaminaba la lectura (release
+    3 ms en vez de 100). Ahora el corte es **a nivel de sample**.
+  - sin compresión real (ratio 1:1, bypass, todo bajo umbral) ahora da **`n/d`**: se
+    compara la **ganancia** `envOut/envIn` de los dos tramos, que anula el makeup gain.
+- Nuevo **compresor de referencia** en `tests/refcomp` (CLAP mínimo, sin GUI, τ en el knob):
+  `./tests/refcomp/build.sh`. Validación end-to-end: τA 1/5/20/50/200 ms → leídos
+  **2/6/21/51/198**; τR 10/100/300/800 → **13/103/303/793**; ratio 1:1 → n/d.
+- Arreglo de UI: con el combo nuevo la fila de parámetros de Dinámica **se salía de la
+  ventana maximizada** (el último «dur s» quedaba cortado) → etiquetas cortas.
+- Documentado que lo que se mide es la τ de la **trayectoria de la envolvente de salida**:
+  cambia con el dominio del polo (lineal vs dB: 21/103 vs 16/130 en el mismo plugin) y con
+  la topología — **no** es el valor del knob del fabricante (Rane: «no industry standard»).
 - Documentados los métodos aparcados (ANSI S3.22 en dB, ajuste exponencial, tasa dB/s,
-  release vs gain reduction, modulación/MTF, black-box) con sus fuentes:
-  `docs/METODOLOGIA.md` y `docs/PLAN.md` (m10).
+  release vs gain reduction, modulación/MTF, black-box) con sus fuentes reales
+  (JAES 2012, Floru 1999, Rane 155, MATLAB/Shanon, KVR, ANSI S3.22 + GRAS TN133,
+  Moore 2013 y AES 140, Metzler, manual DDMF v2.6): `docs/METODOLOGIA.md` y `docs/PLAN.md`.
 
 ## v0.1.0 — 2026-12-01
 

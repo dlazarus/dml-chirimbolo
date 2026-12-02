@@ -59,27 +59,80 @@ Código: `src/dsp/dyncrit.{h,cpp}` (funciones puras) · batería sin plugin:
 `./build/dyncrit-test` · selector: combo `criterio:` en Dinámica o
 `CHIRIMBOLO_DYN_CRIT=tau|band10` (defecto `tau`).
 
-Común a los dos criterios: se usan los **dos últimos tramos**; `v0` = régimen
-asentado JUSTO ANTES del cambio de tramo (media de la cola del tramo previo) y
-`v1` = régimen asentado al final del tramo (**media de los últimos 8 puntos** de
-la envolvente, no el último sample: inmune a spikes); si el escalón es < 2 %
-relativo (~0,17 dB — bypass, tramo bajo umbral, compresión superficial) se lee
-**`n/d`**, nunca un 0 ms falso.
+Común a los dos criterios (los tres puntos son errores pagados del 02-dic, cazados
+con el compresor de referencia `tests/refcomp`):
+
+1. **Punto de partida = envolvente JUSTO DESPUÉS del borde** (`vStart = env[i0]`), no
+   el régimen del tramo anterior. En un compresor la amplitud de la senoidal salta en
+   el borde y **la envolvente salta con ella**: en el ataque arranca en la cresta NO
+   comprimida del tramo fuerte y desde ahí relaja. Usar el régimen previo leía **0 ms**
+   (un falso plausible, no un n/d).
+2. **Cambio de tramo a nivel de sample** en `runDyn()`. Con el corte por bloque (256
+   frames = 5,3 ms) el salto caía hasta 5,3 ms después del borde declarado y la ventana
+   de pico de 1 ms que lo abarcaba guardaba la cresta anterior → `vStart` contaminado
+   (release leído 3 ms en vez de 100 ms). Con el corte exacto el borde coincide con el
+   inicio de una ventana de envolvente.
+3. **Tiene que haber dinámica de verdad**: se compara la **ganancia** `envOut/envIn` de
+   los dos tramos (eso anula el makeup gain y el nivel de la senoidal). Si la ganancia
+   no cambia (ratio 1, bypass, todo bajo el umbral) → **`n/d`**, no un 0 ms que parece
+   un ataque rapidísimo.
+
+Además: el valor asentado `v1` es la **media de los últimos 8 puntos** de la envolvente
+del tramo (no el último sample: inmune a spikes), y un escalón < 2 % relativo (~0,17 dB)
+dentro del tramo tampoco produce lectura; si lo que no hay es camino (`vStart ≈ v1`) pero
+el nivel del tramo sí cambió, eso es **respuesta instantánea → 0 ms**, no n/d.
 
 - **`tau` (63,2 %) — por defecto.** Constante de tiempo clásica (1 − 1/e):
   tiempo en **recorrer el 63,2 % del camino** `|v1 − v0|`. Es la definición real de
   τ y da el mismo listón al ataque (0,1→1,0) y al release (1,0→0,1). En una
   exponencial pura, τ leída = τ del sistema. Para pasar a t90: `t90 ≈ 2,2 τ`.
 - **`band10` (±10 %, método histórico).** Primera envolvente dentro de una banda
-  de ±10 % **alrededor del valor FINAL**. Para una exponencial:
-  `t = τ·ln(|v0−v1| / (0,10·|v1|))`, o sea **τ·ln 9 ≈ 2,2 τ al subir** (los
-  «t90» de siempre) pero **τ·ln 90 ≈ 4,5 τ al bajar** → el release sale inflado.
-  Se conserva sólo para comparar con lecturas antiguas (verificado:
-  ataque τ=20 ms → 44 ms; release τ=100 ms → 447 ms, `dyncrit-test`).
+  de ±10 % **alrededor del valor FINAL**. Para una exponencial da
+  `t = τ·ln(|vStart−v1| / (0,10·|v1|))`, o sea **depende de la profundidad del salto**:
+  no es escala-invariante, a diferencia de τ. Con la envolvente del compresor de
+  referencia (0,995 → 0,42) da 2,75 τ; con la del dml1073 (sin memoria) declaraba 0 ms
+  incluso cuando quedaba una cola real de ~30 ms. Se conserva sólo para comparar con
+  lecturas antiguas.
+
+### Verificación (batería + plugin de referencia, 02-dic)
+
+**Sin plugin** — `./build/dyncrit-test` (17 checks, `TODO OK`): envolventes exponenciales
+sintéticas con τ conocida; ataca el criterio, el bug de `vPre`, el spike de la cola, el
+escalón nulo y la respuesta instantánea.
+
+**Con plugin** — `tests/refcomp` (CLAP mínimo, sin GUI): peak-hold instantáneo (caída 5 ms,
+para que el objetivo de ganancia sea constante) + **celda de ganancia con un polo**, τ_A
+cuando la ganancia baja y τ_R cuando sube. Con el objetivo constante la envolvente de
+salida es una exponencial exacta, así que **el τ leído debe ser el knob**:
+
+| knob (refcomp) | leído `tau` | leído `band10` |
+|---|---|---|
+| τA = 1 / 5 / 20 / 50 / 200 ms | **2 / 6 / 21 / 51 / 198** | – / – / 55 / 132 / – |
+| τR = 10 / 100 / 300 / 800 ms | **13 / 103 / 303 / 793** | – / 177 / 527 / – |
+| ratio 1:1 (sin compresión) | **n/d** | n/d |
+| smoothing en dB (param 4=1, τA20/τR100) | 16 / 130 | – |
+
+Ojo con la última fila: lo que medimos es la constante de la **trayectoria de la envolvente
+de salida**, y esa trayectoria depende de DÓNDE esté el polo (ganancia lineal, ganancia en
+dB, o nivel antes del gain computer — JAES 2012 §2.3, y en realimentación la τ del detector
+se divide por 2 o por k+1: Floru 1999). Un τ leído **no** es el valor del knob del plugin;
+es la τ de su envolvente en nuestras condiciones. `tests/refcomp` documenta las tres
+arquitecturas intentadas y por qué sólo una da el knob exacto.
+
+Cómo reproducirlo:
+```bash
+./tests/refcomp/build.sh
+CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap --param 2=50 --param 3=300
+```
+
+**Lo que NO es un τ del plugin**: el τ leído cambia con la topología del detector (lineal
+vs log, feedforward vs feedback) y con el ratio. Comparar dos plugins entre sí vale;
+identificar el knob del fabricante, no (Rane: «There is no industry standard»).
 
 **Conversión de unidades** (por si se comparan lecturas con hojas de datos):
-τ (63,2 %) ↔ 10-90 % = **2,2 τ** ↔ 86 % = **2 τ** ↔ 95 % = **3 τ** ↔ ±10 % del
-valor final = 2,2 τ (subiendo) / 4,5 τ (bajando).
+τ (63,2 %) ↔ 10-90 % = **2,2 τ** ↔ 86 % = **2 τ** ↔ 95 % = **3 τ**. El `band10` no tiene
+factor fijo (ver fórmula arriba): con una exponencial que recorre 1,0 → 0,1 da 4,5 τ; con
+la de un compresor 4:1, ~1,8 τ.
 
 **Métodos aparcados** (sólo post-proceso de la misma envolvente; detalles y
 fuentes en `PLAN.md` → m10): tolerancia absoluta en dB estilo **ANSI/ASA S3.22**

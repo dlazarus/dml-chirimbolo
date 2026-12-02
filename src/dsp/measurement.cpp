@@ -506,11 +506,19 @@ void Engine::runDyn() {
     double segStart[5]; segStart[0] = 0;
     for (int i = 0; i < nseg; ++i) segStart[i + 1] = segStart[i] + segDurA[i];
 
+    // Cambio de tramo a NIVEL DE SAMPLE, no de bloque. Con block=256 el salto podia
+    // llegar hasta 5,3 ms despues del borde declarado, y la ventana de pico de 1 ms
+    // que abarcaba el borde guardaba la cresta ANTERIOR: vStart del estimador salia
+    // contaminado (leia release 3 ms en vez de 100 ms con el compresor de referencia).
+    // Con el corte exacto el borde cae en inicio de ventana de envolvente
+    // (framesPerEnv divide a total) y vStart es limpio.
+    uint32_t segFr[5];
+    for (int i = 0; i <= nseg; ++i) segFr[i] = uint32_t(segStart[i] * sr);
+    int si = 0;
+    double amp = db2lin(segDbA[0]);
     for (uint32_t off = 0; off < total; off += block) {
-      double tSec = double(off) / sr;
-      int si = 0; while (si < nseg - 1 && tSec >= segStart[si + 1]) ++si;
-      double amp = db2lin(segDbA[si]);
       for (uint32_t j = 0; j < block && off + j < total; ++j) {
+        if (si < nseg - 1 && off + j >= segFr[si + 1]) { ++si; amp = db2lin(segDbA[si]); }
         buf[j] = (float)(amp * std::sin(ph));
         ph += dph;
         if (ph > 2 * M_PI) ph -= 2 * M_PI;
@@ -551,22 +559,43 @@ void Engine::runDyn() {
         uint32_t i0 = std::min<uint32_t>(uint32_t(t0 * envRate), nEnv);  // fuerte: primer punto
         uint32_t i1 = std::min<uint32_t>(uint32_t(t1 * envRate), nEnv);  // debil final: primer punto
         uint32_t iPrev = nseg >= 3 ? std::min<uint32_t>(uint32_t(segStart[nseg - 3] * envRate), nEnv) : 0;
-        double vPre    = dynTailMean(envOut, iPrev, i0, TAIL_N);  // regimen antes del fuerte
+        double vPre    = dynTailMean(envOut, iPrev, i0, TAIL_N);  // regimen del tramo previo
+        // vStart = envolvente JUSTO DESPUES del borde: el salto de amplitud de la senoidal
+        // es instantaneo y la celda de ganancia relaja desde ahi (ver dyncrit.h).
+        double vStartA = i0 < nEnv ? envOut[i0] : 0.0;            // inicio del tramo fuerte
+        double vStartR = i1 < eIdx ? envOut[i1] : 0.0;            // inicio del debil final
         double vStrong = dynTailMean(envOut, i0, i1, TAIL_N);     // asentado en el fuerte
         double vWeak   = dynTailMean(envOut, i1, eIdx, TAIL_N);   // asentado en el debil final
-        bool sA = dynHasStep(vPre, vStrong), sR = dynHasStep(vStrong, vWeak);
+        // CONTROL DE QUE HAYA DINAMICA DE VERDAD: la ganancia (envOut/envIn, se anula
+        // el makeup gain y el nivel de la senoidal) debe ser DISTINTA en los dos tramos.
+        // Si no, el plugin no comprime (ratio 1, bypass, todo bajo umbral) y lo honesto
+        // es n/d, no un 0 ms que parece un ataque rapidismo.
+        double inStrong = dynTailMean(envIn, i0, i1, TAIL_N);
+        double inWeak   = dynTailMean(envIn, i1, eIdx, TAIL_N);
+        double gA = inStrong > 1e-9 ? vStrong / inStrong : 0.0;
+        double gB = inWeak   > 1e-9 ? vWeak   / inWeak   : 0.0;
+        const bool comp = dynHasStep(gA, gB);
+        bool sA = comp && dynHasStep(vStartA, vStrong), sR = comp && dynHasStep(vStartR, vWeak);
+        bool iA = comp && dynInstant(vStartA, vStrong, vPre), iR = comp && dynInstant(vStartR, vWeak, vStrong);
         if (crit == DynCrit::Tau63) {
-          if (sA) atkMs = dynDistCross(envOut, i0, i1, vPre, vStrong, 0.632, envRate);
-          if (sR) relMs = dynDistCross(envOut, i1, eIdx, vStrong, vWeak, 0.632, envRate);
+          if (sA) atkMs = dynDistCross(envOut, i0, i1, vStartA, vStrong, 0.632, envRate);
+          else if (iA) atkMs = 0.0;                    // sin memoria: mas rapido que 1 ms
+          if (sR) relMs = dynDistCross(envOut, i1, eIdx, vStartR, vWeak, 0.632, envRate);
+          else if (iR) relMs = 0.0;
         } else {
           if (sA) atkMs = dynBandCross(envOut, i0, i1, vStrong, 0.10, envRate);
+          else if (iA) atkMs = 0.0;
           if (sR) relMs = dynBandCross(envOut, i1, eIdx, vWeak, 0.10, envRate);
+          else if (iR) relMs = 0.0;
         }
         if (getenv("CHIRIMBOLO_DEBUG"))
           fprintf(stderr, "[dyn] crit=%s nseg=%d nEnv=%u eIdx=%u t0=%.2f t1=%.2f "
-                          "vPre=%.4f vStrong=%.4f vWeak=%.4f pasoA=%d pasoR=%d\n",
+                          "vPre=%.4f vStartA=%.4f vStrong=%.4f vStartR=%.4f vWeak=%.4f "
+                          "gA=%.4f gB=%.4f comp=%d pasoA=%d pasoR=%d instA=%d instR=%d "
+                          "atk=%.1f rel=%.1f\n",
                   crit == DynCrit::Tau63 ? "tau" : "band10", nseg, nEnv, eIdx, t0, t1,
-                  vPre, vStrong, vWeak, (int)sA, (int)sR);
+                  vPre, vStartA, vStrong, vStartR, vWeak, gA, gB, (int)comp,
+                  (int)sA, (int)sR, (int)iA, (int)iR, atkMs, relMs);
       }
     }
 

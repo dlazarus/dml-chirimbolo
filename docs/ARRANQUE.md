@@ -32,6 +32,12 @@ CHIRIMBOLO_MEASURE=transfer ./build/chirimbolo <plugin>   # curva entrada vs sal
    # imprime tabla in_dB | out_subiendo | out_bajando | ganancia
 # bateria del estimador ataque/release (SIN plugin, sin modelo, sin GPU):
 ./build/dyncrit-test                                    # -> "TODO OK"
+# patron con tau CONOCIDA (CLAP minimo, sin GUI) — el tau leido debe ser el knob:
+./tests/refcomp/build.sh                                # -> tests/refcomp/build/refcomp.clap
+CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
+   # def. tauA=20 tauR=100 -> ataque~21 ms · release~103 ms
+   # --param 2=<tauA ms>  --param 3=<tauR ms>  --param 1=1 (ratio 1:1 -> n/d)
+   # --param 4=1 (suavizado en dB) -> lee 16/130: el dominio del polo cambia la lectura
 CHIRIMBOLO_MEASURE=eq  CHIRIMBOLO_HF=16 ./build/chirimbolo <plugin>       # impulso
 CHIRIMBOLO_MEASURE=sweep CHIRIMBOLO_SWEEP_STEPS=160 ./build/chirimbolo <plugin>  # barrido
 CHIRIMBOLO_MS=1 …                                                       # forzar M/S

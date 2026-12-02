@@ -69,6 +69,17 @@ Prueba rápida por consola (con cualquier `.clap` a mano):
 ./build/chirimbolo-cli ruta/algun.clap --param 8=1 --sr 48000
 ```
 
+Verificación sin plugin (no hacen falta modelo ni GPU):
+
+```bash
+./build/dyncrit-test        # estimador de ataque/release: envolventes de tau conocida
+./tests/refcomp/build.sh    # compresor CLAP de referencia (tau = el knob)
+CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
+```
+
+En la pestaña **Dinámica** el criterio del ataque/release es selectable: **`tau 63.2%`**
+(constante de tiempo, por defecto) o **`+-10% (t90)`** (método histórico).
+
 ## Documentación
 
 - [`docs/METODOLOGIA.md`](docs/METODOLOGIA.md) — qué se mide y cómo (señales, barridos, THD).

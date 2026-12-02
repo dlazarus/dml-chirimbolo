@@ -21,20 +21,33 @@ double dynTailMean(const std::vector<float> &env, uint32_t iFrom, uint32_t iTo,
 // Criterio: cambio > 2 % relativo (~0.17 dB) sobre el mayor de los dos.
 bool dynHasStep(double a, double b);
 
+// ¿El cambio fue INSTANTANEO (plugin SIN memoria: tanh, gain estático)? La envolvente
+// ya esta en el valor asentado en el mismo borde (vStart ~= vEnd) pero el NIVEL del
+// tramo si cambio respecto al tramo previo (vPrev). Eso es ataque/release = 0 ms
+// (mas rapido que la resolucion de la envolvente), no "n/d".
+bool dynInstant(double vStart, double vEnd, double vPrev);
+
 // Criterio TAU (constante de tiempo clásica, 1-1/e = 63,2 %): ms desde el índice
 // 'a' (borde del tramo) hasta que la envolvente ha RECORRIDO 'frac' del camino
-// vFrom -> vTo. vFrom = régimen justo antes del cambio, vTo = régimen asentado.
-// Normalizado a la DISTANCIA => ataque (0.1->1.0) y release (1.0->0.1) usan el
-// mismo listón. Devuelve -1 si nunca llega.
+// vFrom -> vTo.
+// *** vFrom = envolvente JUSTO DESPUES del borde (env[a]), NO la del tramo previo.
+// Un compresor salta INSTANTANEAMENTE al nivel nuevo de entrada (la amplitud de la
+// senoidal cambia en el borde) y despues la celda de ganancia relaja: p. ej. en el
+// ataque la envolvente arranca en la cresta NO comprimida del tramo fuerte y cae al
+// valor asentado. Si vFrom fuera el régimen del tramo anterior, el camino calculado
+// seria falso y el cruce no existiria nunca (n/d). Error pagado 02-dic, cazado con
+// el plugin de referencia tests/refcomp.
+// Normalizado a la DISTANCIA => ataque y release usan el mismo liston. -1 si no llega.
 double dynDistCross(const std::vector<float> &env, uint32_t a, uint32_t b,
                     double vFrom, double vTo, double frac, double envRate);
 
 // Criterio HISTÓRICO (Band10): ms desde 'a' hasta entrar en una banda de +-pct
-// ALREDEDOR DEL VALOR FINAL vEnd. Ojo: no es "el (1-pct) del camino". Para una
-// exponencial con constante tau:  t = tau * ln( |vFrom-vEnd| / (pct*|vEnd|) ).
-// Con la señal por defecto (-20 dB <-> 0 dB, es decir 0.1 <-> 1.0) da:
-//   ataque  (0.1 -> 1.0):  tau*ln 9  ~= 2,2 tau   (los "t90" de siempre)
-//   release (1.0 -> 0.1):  tau*ln 90 ~= 4,5 tau   <- por eso Band10 lo infla
+// ALREDEDOR DEL VALOR FINAL vEnd. NO es "el (1-pct) del camino": para una
+// exponencial con constante tau da
+//      t = tau * ln( |vStart - vEnd| / (pct * |vEnd|) )
+// o sea **depende de la profundidad del salto** (no es escala-invariante, a
+// diferencia de tau): con un salto de cresta 1.0 -> 0.1 da tau*ln 90 = 4,5 tau;
+// con la envolvente real de un compresor 4:1 (-10 dB de umbral) da ~1,8 tau.
 // Se conserva sólo para poder comparar con las lecturas antiguas.
 double dynBandCross(const std::vector<float> &env, uint32_t a, uint32_t b,
                     double vEnd, double pct, double envRate);

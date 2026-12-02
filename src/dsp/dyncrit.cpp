@@ -25,6 +25,11 @@ bool dynHasStep(double a, double b) {
   return ref > 1e-6 && std::fabs(a - b) > 0.02 * ref;   // >= 2 % ~= 0.17 dB
 }
 
+bool dynInstant(double vStart, double vEnd, double vPrev) {
+  // sin camino que recorrer en el tramo, pero el nivel si salto entre tramos
+  return !dynHasStep(vStart, vEnd) && dynHasStep(vPrev, vEnd);
+}
+
 double dynDistCross(const std::vector<float> &env, uint32_t a, uint32_t b,
                     double vFrom, double vTo, double frac, double envRate) {
   const uint32_t n = static_cast<uint32_t>(env.size());

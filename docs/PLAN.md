@@ -235,13 +235,37 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   ataque τ=20 ms → tau=20,0 ms / band10=44,0 ms (= τ·ln 9); release τ=100 ms → tau=100,0 ms
   / band10=447 ms (= τ·ln 90); plugin sin memoria → 0 ms; `dynHasStep` con escalón 0,5 % →
   n/d; cola con spike → régimen estable.
-  End-to-end con dml1073 (tanh SIN memoria): `criterio=tau 63.2% · ataque~0 ms ·
-  release~3 ms` y con `CHIRIMBOLO_DYN_CRIT=band10` lo mismo (3 ms) — correcto: sin memoria
-  no hay τ que medir, y ahí los criterios no pueden diferenciarse. **Pendiente (m10.1)**
-  para cualificar de verdad la divergencia end-to-end: un **plugin de referencia con τ
-  conocida** (`tests/` — CLAP mínimo con gain smoother de un polo, p. ej. 20 ms/200 ms) →
-  debe dar tau≈20 / 200 ms y band10≈44 / 900 ms (2,2 τ y 4,5 τ), y la lectura `tau` debe
-  seguir el knob del plugin con error < 1 ms + 1 punto de envolvente.
+- [x] **m10.1 Plugin de referencia con τ conocida** (`tests/refcomp`) — 02-dic, hecho el
+  mismo día al ver que end-to-end con dml1073 (sin memoria) los criterios no podían
+  diferenciarse. CLAP mínimo SIN GUI (`tests/refcomp/refcomp.cpp`, `./tests/refcomp/build.sh`
+  → `build/refcomp.clap`): peak-hold instantáneo con caída de 5 ms (objetivo de ganancia
+  constante) + celda de ganancia con un polo (τ_A al bajar, τ_R al subir). Params: 0 umbral,
+  1 ratio, 2 ataque ms, 3 release ms, 4 dominio (0=lineal,1=dB), 5 makeup.
+  **Tres arquitecturas probadas y por qué sólo vale la de arriba**: (a) suavizar la
+  ganancia con objetivo del valor INSTANTÁNEO → el objetivo oscila con la senoidal, la
+  ganancia promedia y el estacionario sale mal (−3,8 dB leídos en vez de −7,5 dB);
+  (b) detector ramificado que suaviza el NIVEL (JAES ec. 15) → la ganancia es potencia del
+  nivel (depends del ratio) y la trayectoria deja de ser exponencial (τ leído 28 ms con
+  knob 20 y ratio 4 — interesante, pero no es patrón); (c) la implementada → exponencial
+  exacta.
+  **Resultado (verdad de campo, criterio `tau`)**: τA 1/5/20/50/200 ms leídos
+  **2/6/21/51/198**; τR 10/100/300/800 leídos **13/103/303/793** (error +1…3 ms = 1 punto
+  de envolvente + la caída del peak-hold); ratio 1:1 → **n/d** ✓; smoothing en dB → 16/130
+  (el dominio del polo cambia lo que se lee: documentado en METODOLOGIA).
+  `band10` sobre el mismo plugin: 55 ms (2,75 τ) y 177 ms (1,77 τ) → confirma que Band10
+  no es escala-invariante.
+  **Tres bugs que este hito cazó** (estaban en el estimador de m10 y habrían quedado):
+  (1) `v0` era el régimen del tramo ANTERIOR en vez de la envolvente del propio borde →
+  leía 0 ms; (2) el cambio de tramo era por bloque (256 frames) → la ventana de pico que
+  abarcaba el borde guardaba la cresta anterior → release 3 ms en vez de 100 (ahora el
+  corte es a nivel de sample); (3) no había control de «hay dinámica» → sin compresión
+  daba 0 ms en vez de n/d (ahora se compara la ganancia envOut/envIn de los dos tramos).
+  Todo con check en `dyncrit-test` (17 checks, TODO OK).
+  **GUI verificada el 02-dic** (capturas): la fila de parámetros de Dinámica con el combo
+  nuevo **se salía del maximizado a 1920 px** (el último «dur s» cortado) → etiquetas
+  cortas (`silencio s:`, `fuerte dB:`, `débil dB:`); ahora entra entera. El combo cambia el
+  criterio EN VIVO (el info pasa de `criterio=tau 63.2%` a `criterio=+-10% (t90)` sin
+  re-marcha).
 
   **Métodos aparcados** (implementables sobre el mismo andamiaje: misma señal de 3-4
   tramos, sólo cambia el post-proceso de la envolvente):

@@ -1240,7 +1240,10 @@ static void buildParamRow(GtkWidget *box) {
   S.dynFreq = makeSpin(20, 20000, 10, 1000);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynFreq, FALSE, FALSE, 2);
   // def. señal: silencio 1 s + debil 1 s + fuerte 1 s + debil 4 s (pedido usuario 1-dic)
-  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("silencio s (0=off):"), FALSE, FALSE, 2);
+  // OJO: la fila es muy larga (8 campos + el combo de criterio). Con etiquetas largas se
+  // salia del maximizado a 1920 px y el ultimo «dur s» quedaba cortado (verificado en GUI
+  // 02-dic) -> etiquetas cortas y spins algo mas estrechos que el makeSpin estandar.
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("silencio s:"), FALSE, FALSE, 2);
   S.dynSil = makeSpin(0, 30, 0.5, 1.0);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynSil, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("debil 1 dB:"), FALSE, FALSE, 2);
@@ -1249,13 +1252,13 @@ static void buildParamRow(GtkWidget *box) {
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("dur s (0=off):"), FALSE, FALSE, 2);
   S.dynPreT = makeSpin(0, 10, 0.1, 1.0);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynPreT, FALSE, FALSE, 2);
-  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("tramo fuerte dB:"), FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("fuerte dB:"), FALSE, FALSE, 2);
   S.dynDb1 = makeSpin(-60, 6, 1, 0);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynDb1, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("dur s:"), FALSE, FALSE, 2);
   S.dynT1 = makeSpin(0.1, 10, 0.1, 1.0);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynT1, FALSE, FALSE, 2);
-  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("tramo débil dB:"), FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("debil dB:"), FALSE, FALSE, 2);
   S.dynDb2 = makeSpin(-80, 6, 1, -20);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynDb2, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("dur s:"), FALSE, FALSE, 2);
