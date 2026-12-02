@@ -45,3 +45,13 @@
   convención en Apolo/.pi-agent/AGENTS.md (patrón copiado de rogue-re).
 - **CLAP headers**: third_party/clap-include (1.2.9) — build.sh clona si falta
   (mismo método que neve1073-clap/build.sh).
+- **Binarios en la release — AppImage APARCADO (01-dic, decisión del usuario)**:
+  v0.1.0 se publica solo con código fuente (tar.gz/zip que genera GitHub) +
+  instrucciones de compilación en el README. La idea de adjuntar un **.AppImage**
+  autocontenido (GTK3/FFTW3/X11 dentro; un archivo chmod +x y a correr, estándar
+  para apps Linux entre distros) gusta, pero se deja **para más adelante** porque
+  estamos en versiones muy tempranas. Nota técnica por si vuelve: un binario
+  pelado no vale (se enlaza a la glibc/GTK de Arch; en distros con glibc vieja
+  probablemente no arranca); haría falta `appimagetool` (no instalado — pedir
+  permiso de descarga), empaquetar GUI+CLI y probar la incrustación x11 del
+  plugin dentro del AppImage.
