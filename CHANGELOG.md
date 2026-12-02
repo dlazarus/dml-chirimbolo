@@ -2,6 +2,25 @@
 
 Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
+## Unreleased
+
+### Dinámica — criterio de ataque/release seleccionable
+- Nuevo estimador **`tau` (63,2 %)**, ahora **por defecto**: constante de tiempo clásica
+  (1 − 1/e) medida como **fracción del camino recorrido** entre el régimen previo y el
+  asentado. Ataque y release quedan medidos con el mismo listón.
+- El criterio anterior pasa a ser **`+-10% (t90)`** (banda ±10 % **alrededor del valor
+  final**): sigue disponible, pero lee ~2,2 τ en el ataque y ~4,5 τ en el release — el
+  release salía inflado por definición.
+- Ambos criterios: régimen asentado = **media de la cola del tramo** (antes: último sample
+  suelto) y **`n/d`** cuando el escalón es < 2 % (bypass / tramo bajo umbral) en vez de un
+  0 ms falso.
+- Selector en la pestaña Dinámica (`criterio:`) y en headless con `CHIRIMBOLO_DYN_CRIT`.
+- Criterios aislados en `src/dsp/dyncrit.{h,cpp}` + batería **`./build/dyncrit-test`**
+  (envolventes exponenciales sintéticas con τ conocida: 10 checks, `TODO OK`).
+- Documentados los métodos aparcados (ANSI S3.22 en dB, ajuste exponencial, tasa dB/s,
+  release vs gain reduction, modulación/MTF, black-box) con sus fuentes:
+  `docs/METODOLOGIA.md` y `docs/PLAN.md` (m10).
+
 ## v0.1.0 — 2026-12-01
 
 Primera release. Preview: proyecto en desarrollo, publicado tal cual.

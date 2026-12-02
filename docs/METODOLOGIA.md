@@ -47,8 +47,50 @@ código ni datos de DDMF.
   frecuencia, niveles y duraciones configurables). Típico: tramo bajo umbral →
   tramo sobre umbral (muestra el **ataque**) → tramo bajo umbral (muestra el
   **release**). Se visualiza la señal de salida en el tiempo.
-  Nuestro default: [1 s @ 0 dB] → [4 s @ -20 dB] con pre-tramo opcional bajo
-  umbral; mostramos ALSO la entrada de referencia y envolventes pico/RMS.
+  Nuestro default: silencio 1 s + [1 s @ -20 dB] → [1 s @ 0 dB] → [4 s @ -20 dB];
+  mostramos ALSO la entrada de referencia y la envolvente pico a 1 kHz.
+  **DDMF no da ningún número** de ataque/release: el manual (v2.6) sólo dice que
+  «one can see how fast a compressor reacts» mirando la señal. La lectura numérica
+  del Chirimbolo es una ampliación propia → ver «Criterios» abajo.
+
+### Criterios de ataque/release (implementación propia, selector en la UI)
+
+Código: `src/dsp/dyncrit.{h,cpp}` (funciones puras) · batería sin plugin:
+`./build/dyncrit-test` · selector: combo `criterio:` en Dinámica o
+`CHIRIMBOLO_DYN_CRIT=tau|band10` (defecto `tau`).
+
+Común a los dos criterios: se usan los **dos últimos tramos**; `v0` = régimen
+asentado JUSTO ANTES del cambio de tramo (media de la cola del tramo previo) y
+`v1` = régimen asentado al final del tramo (**media de los últimos 8 puntos** de
+la envolvente, no el último sample: inmune a spikes); si el escalón es < 2 %
+relativo (~0,17 dB — bypass, tramo bajo umbral, compresión superficial) se lee
+**`n/d`**, nunca un 0 ms falso.
+
+- **`tau` (63,2 %) — por defecto.** Constante de tiempo clásica (1 − 1/e):
+  tiempo en **recorrer el 63,2 % del camino** `|v1 − v0|`. Es la definición real de
+  τ y da el mismo listón al ataque (0,1→1,0) y al release (1,0→0,1). En una
+  exponencial pura, τ leída = τ del sistema. Para pasar a t90: `t90 ≈ 2,2 τ`.
+- **`band10` (±10 %, método histórico).** Primera envolvente dentro de una banda
+  de ±10 % **alrededor del valor FINAL**. Para una exponencial:
+  `t = τ·ln(|v0−v1| / (0,10·|v1|))`, o sea **τ·ln 9 ≈ 2,2 τ al subir** (los
+  «t90» de siempre) pero **τ·ln 90 ≈ 4,5 τ al bajar** → el release sale inflado.
+  Se conserva sólo para comparar con lecturas antiguas (verificado:
+  ataque τ=20 ms → 44 ms; release τ=100 ms → 447 ms, `dyncrit-test`).
+
+**Conversión de unidades** (por si se comparan lecturas con hojas de datos):
+τ (63,2 %) ↔ 10-90 % = **2,2 τ** ↔ 86 % = **2 τ** ↔ 95 % = **3 τ** ↔ ±10 % del
+valor final = 2,2 τ (subiendo) / 4,5 τ (bajando).
+
+**Métodos aparcados** (sólo post-proceso de la misma envolvente; detalles y
+fuentes en `PLAN.md` → m10): tolerancia absoluta en dB estilo **ANSI/ASA S3.22**
+(paso 55→90 dB, asentarse en 3 dB; release 90→55 en 4 dB), **ajuste exponencial
+por mínimos cuadrados** (o regresión lineal en dB → tasa dB/s), **tasa dB/s**
+estilo Rane, **release vs gain reduction** (multi-etapa / program-dependent),
+**dominio de la modulación (MTF)** y **identificación black-box**.
+
+Limitación conocida: la envolvente va a **1 kHz → resolución 1 ms**. Ataques
+sub-milisegundo (Fairchild 200-800 µs, 1176 20-800 µs) no son medibles aquí; si
+algún día hace falta, subir `envRate` a 4-20 kHz.
 
 ## Otras (referencia para fase 2)
 

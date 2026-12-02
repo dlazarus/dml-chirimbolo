@@ -8,6 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # --- núcleo ---
+# (los criterios DSP estan en src/dsp/dyncrit.cpp, enlazado donde hace falta)
 add_library(chirimbolo_core STATIC
   src/host/clap_host.cpp
   src/host/vst2_plugin.cpp
@@ -26,17 +27,22 @@ target_include_directories(chirimbolo_core PUBLIC ${X11_INCLUDE_DIR})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFTW3 REQUIRED fftw3f)
 
-add_executable(chirimbolo-cli src/cli/main.cpp src/dsp/measurement.cpp)
+add_executable(chirimbolo-cli src/cli/main.cpp src/dsp/measurement.cpp src/dsp/dyncrit.cpp)
 target_include_directories(chirimbolo-cli PRIVATE ${FFTW3_INCLUDE_DIRS})
 target_link_libraries(chirimbolo-cli PRIVATE chirimbolo_core ${FFTW3_LIBRARIES})
 
 # --- GUI GTK3 (hito m3 en adelante) ---
+# --- bateria del estimador ataque/release (sin plugin, sin modelo) ---
+add_executable(dyncrit-test tests/dyncrit_test.cpp src/dsp/dyncrit.cpp)
+target_include_directories(dyncrit-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 if(PkgConfig_FOUND)
   pkg_check_modules(GTK3 gtk+-3.0)
   if(GTK3_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/main_ui.cpp)
     add_executable(chirimbolo
       src/ui/main_ui.cpp
       src/dsp/measurement.cpp
+      src/dsp/dyncrit.cpp
     )
     target_include_directories(chirimbolo PRIVATE ${GTK3_INCLUDE_DIRS} ${FFTW3_INCLUDE_DIRS})
     target_link_libraries(chirimbolo PRIVATE chirimbolo_core ${GTK3_LIBRARIES} ${FFTW3_LIBRARIES} X11 cairo m pthread)

@@ -2,6 +2,7 @@
 // Chirimbolo — Copyright (C) 2026 Dani
 
 #include "measurement.h"
+#include "dsp/dyncrit.h"
 #include "dsp/fft.h"
 
 #include <chrono>
@@ -478,10 +479,10 @@ void Engine::runDyn() {
 
   while (running_ && !quit_) {
       if (!stillMine(MeasMode::Dyn)) break;
-    double f0, db[3], du[3], sil; bool ms;
+    double f0, db[3], du[3], sil; bool ms; DynCrit crit;
     {
       std::lock_guard<std::mutex> g(mtx_);
-      f0 = dynFreq_; ms = ms_; sil = dynSil_;
+      f0 = dynFreq_; ms = ms_; sil = dynSil_; crit = dynCrit_;
       for (int i = 0; i < 3; ++i) { db[i] = dynSegDb_[i]; du[i] = dynSegDur_[i]; }
     }
     double sr = plugin_.sampleRate();
@@ -530,27 +531,42 @@ void Engine::runDyn() {
     std::vector<double> xs(nEnv);
     for (uint32_t i = 0; i < nEnv; ++i) xs[i] = double(i) / envRate;
 
-    // estimación ataque/release sobre la envolvente de salida (±10 % del valor
-    // de régimen del tramo correspondiente)
+    // Estimación ataque/release sobre la envolvente de salida de los DOS ultimos
+    // tramos (fuerte -> debil). Criterios puros en src/dsp/dyncrit.{h,cpp} (testeados
+    // en tests/dyncrit_test.cpp). Dos criterios (selector en la UI / CHIRIMBOLO_DYN_CRIT):
+    //   Tau63 (defecto) — constante de tiempo clasica (1-1/e): tiempo en recorrer el
+    //          63,2 % del CAMINO |v1 - v0|, donde v0 = regimen JUSTO ANTES del cambio
+    //          de tramo y v1 = regimen asentado al final del tramo. Normalizado a la
+    //          distancia => ataque (0.1->1.0) y release (1.0->0.1) con el mismo liston.
+    //   Band10 — metodo historico: banda +-10 % ALREDEDOR DEL VALOR FINAL. Ojo: eso no
+    //          es "el 90 % del camino" para el release (exige ~99 %), de ahi que Band10
+    //          de lecturas mas largas que Tau63 (≈ 2,2x en una exponencial pura).
+    // Comun a los dos: v1 = MEDIA de la cola del tramo (no un unico sample ruidoso) y
+    // si el escalon es infimo (bypass / tramo bajo umbral) => n/d, nunca un 0 ms falso.
     double atkMs = -1, relMs = -1;
     {
-      double tForte = segStart[nseg - (nseg >= 2 ? 2 : 1)];  // inicio del penúltimo (fuerte) si hay >=2
       if (nseg >= 2) {
-        // fuerte = penúltimo segmento, débil = último
-        double t0 = segStart[nseg - 2], t1 = segStart[nseg - 1], tEnd = totalS;
-        double endStrong = envOut[std::min<uint32_t>((uint32_t)(t1 * envRate) - 1, nEnv - 1)];
-        double endWeak   = envOut[std::min<uint32_t>(eIdx - 1, nEnv - 1)];  // último relleno
-        if (getenv("CHIRIMBOLO_DEBUG")) fprintf(stderr, "[dyn] nseg=%d nEnv=%u eIdx=%u t0=%.2f t1=%.2f endS=%.4f endW=%.4f\n", nseg, nEnv, eIdx, t0, t1, endStrong, endWeak);
-        for (uint32_t i = (uint32_t)(t0 * envRate); i < (uint32_t)(t1 * envRate) && i < nEnv; ++i)
-          if (std::fabs(envOut[i] - endStrong) <= 0.1 * std::max(endStrong, 1e-9)) {
-            atkMs = std::max(0.0, (double(i) / envRate - t0) * 1000.0);  // ojo: double, no enteros
-            break;
-          }
-        for (uint32_t i = (uint32_t)(t1 * envRate); i < eIdx && i < nEnv; ++i)
-          if (std::fabs(envOut[i] - endWeak) <= 0.1 * std::max(endWeak, 1e-9)) {
-            relMs = std::max(0.0, (double(i) / envRate - t1) * 1000.0);
-            break;
-          }
+        const uint32_t TAIL_N = 8;   // 8 puntos de envolvente = 8 ms a 1 kHz
+        double t0 = segStart[nseg - 2], t1 = segStart[nseg - 1];
+        uint32_t i0 = std::min<uint32_t>(uint32_t(t0 * envRate), nEnv);  // fuerte: primer punto
+        uint32_t i1 = std::min<uint32_t>(uint32_t(t1 * envRate), nEnv);  // debil final: primer punto
+        uint32_t iPrev = nseg >= 3 ? std::min<uint32_t>(uint32_t(segStart[nseg - 3] * envRate), nEnv) : 0;
+        double vPre    = dynTailMean(envOut, iPrev, i0, TAIL_N);  // regimen antes del fuerte
+        double vStrong = dynTailMean(envOut, i0, i1, TAIL_N);     // asentado en el fuerte
+        double vWeak   = dynTailMean(envOut, i1, eIdx, TAIL_N);   // asentado en el debil final
+        bool sA = dynHasStep(vPre, vStrong), sR = dynHasStep(vStrong, vWeak);
+        if (crit == DynCrit::Tau63) {
+          if (sA) atkMs = dynDistCross(envOut, i0, i1, vPre, vStrong, 0.632, envRate);
+          if (sR) relMs = dynDistCross(envOut, i1, eIdx, vStrong, vWeak, 0.632, envRate);
+        } else {
+          if (sA) atkMs = dynBandCross(envOut, i0, i1, vStrong, 0.10, envRate);
+          if (sR) relMs = dynBandCross(envOut, i1, eIdx, vWeak, 0.10, envRate);
+        }
+        if (getenv("CHIRIMBOLO_DEBUG"))
+          fprintf(stderr, "[dyn] crit=%s nseg=%d nEnv=%u eIdx=%u t0=%.2f t1=%.2f "
+                          "vPre=%.4f vStrong=%.4f vWeak=%.4f pasoA=%d pasoR=%d\n",
+                  crit == DynCrit::Tau63 ? "tau" : "band10", nseg, nEnv, eIdx, t0, t1,
+                  vPre, vStrong, vWeak, (int)sA, (int)sR);
       }
     }
 
@@ -560,8 +576,8 @@ void Engine::runDyn() {
     if (relMs < 0) snprintf(relTxt, sizeof relTxt, "n/d");
     else           snprintf(relTxt, sizeof relTxt, "%.0f ms", relMs);
     char info[224];
-    snprintf(info, sizeof info, "f=%.0f Hz · ataque~%s · release~%s",
-             f0, atkTxt, relTxt);
+    snprintf(info, sizeof info, "f=%.0f Hz · criterio=%s · ataque~%s · release~%s",
+             f0, crit == DynCrit::Tau63 ? "tau 63.2%" : "+-10% (t90)", atkTxt, relTxt);
     char segTxt[128]; segTxt[0] = 0;
     {
       char tmp[48];

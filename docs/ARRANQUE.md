@@ -25,9 +25,13 @@ CHIRIMBOLO_MEASURE=thd ./build/chirimbolo <plugin> --param 0=40   # THD/THD+N
 CHIRIMBOLO_MEASURE=dyn CHIRIMBOLO_PRE_DB=-60 ./build/chirimbolo <plugin>  # 3 tramos
    # def.: silencio 1s + debil(-20) 1s + fuerte(0) 1s + debil(-20) 4s
    # vars: CHIRIMBOLO_SIL_S=<s> (0=off silencio), CHIRIMBOLO_NO_PRE (apaga debil-1)
+   #       CHIRIMBOLO_DYN_CRIT=tau|band10  (def. tau = 63,2 % del camino; band10 = +-10 %
+   #       del valor final). CHIRIMBOLO_DEBUG=1 imprime vPre/vStrong/vWeak del estimador
 CHIRIMBOLO_MEASURE=transfer ./build/chirimbolo <plugin>   # curva entrada vs salida
    # vars: CHIRIMBOLO_TR_F=1000 TR_FROM=-60 TR_TO=0 TR_STEP=6 TR_MS=200 (def. headless)
    # imprime tabla in_dB | out_subiendo | out_bajando | ganancia
+# bateria del estimador ataque/release (SIN plugin, sin modelo, sin GPU):
+./build/dyncrit-test                                    # -> "TODO OK"
 CHIRIMBOLO_MEASURE=eq  CHIRIMBOLO_HF=16 ./build/chirimbolo <plugin>       # impulso
 CHIRIMBOLO_MEASURE=sweep CHIRIMBOLO_SWEEP_STEPS=160 ./build/chirimbolo <plugin>  # barrido
 CHIRIMBOLO_MS=1 …                                                       # forzar M/S

@@ -177,6 +177,9 @@ int main(int argc, char **argv) {
       if (const char *p = getenv("CHIRIMBOLO_PRE_DB")) { db[0] = atof(p); }
       if (getenv("CHIRIMBOLO_NO_PRE")) du[0] = 0.0;
       if (getenv("CHIRIMBOLO_MS")) e.setMs(true);
+      // criterio del estimador: tau (defecto, 63.2% del camino) o band10 (+-10% del valor final)
+      const char *crit = getenv("CHIRIMBOLO_DYN_CRIT");
+      e.setDynCriterion(crit && std::string(crit) == "band10" ? DynCrit::Band10 : DynCrit::Tau63);
       e.setMode(MeasMode::Dyn);
       e.setDynSilence(sil);
       e.setDyn(1000.0, db, du);

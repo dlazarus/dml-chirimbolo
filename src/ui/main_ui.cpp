@@ -87,6 +87,7 @@ struct AppState {
   GtkWidget *dynFreq = nullptr, *dynDb1 = nullptr, *dynT1 = nullptr,
             *dynDb2 = nullptr, *dynT2 = nullptr;
   GtkWidget *dynSil = nullptr, *dynPreDb = nullptr, *dynPreT = nullptr;
+  GtkWidget *dynCrit = nullptr;   // combo criterio ataque/release (tau 63.2% / +-10%)
   GtkWidget *trFreq = nullptr, *trFrom = nullptr, *trTo = nullptr,
             *trStep = nullptr, *trMs = nullptr;
   GtkWidget *eqLvl = nullptr;
@@ -1144,6 +1145,10 @@ static void pushThd() {
 }
 static void pushDyn() {
   if (!S.eng || !S.dynFreq) return;
+  if (S.dynCrit) {
+    int i = gtk_combo_box_get_active(GTK_COMBO_BOX(S.dynCrit));
+    S.eng->setDynCriterion(i == 1 ? chirimbolo::DynCrit::Band10 : chirimbolo::DynCrit::Tau63);
+  }
   S.eng->setDynSilence(gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynSil)));
   double db[3] = {gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynPreDb)),
                   gtk_spin_button_get_value(GTK_SPIN_BUTTON(S.dynDb1)),
@@ -1175,6 +1180,10 @@ static void pushTransfer() {
   }
 }
 static void onSpinChanged(GtkEditable *, gpointer) {
+  pushThd(); pushDyn(); pushEq(); pushTransfer();
+  if (S.graph) gtk_widget_queue_draw(S.graph);
+}
+static void onComboChanged(GtkComboBox *, gpointer) {
   pushThd(); pushDyn(); pushEq(); pushTransfer();
   if (S.graph) gtk_widget_queue_draw(S.graph);
 }
@@ -1219,6 +1228,14 @@ static void buildParamRow(GtkWidget *box) {
   gtk_stack_add_named(GTK_STACK(S.paramStack), thdBox, "thd");
 
   GtkWidget *dynBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  // criterio del estimador ataque/release (ver docs/METODOLOGIA.md «Criterios»)
+  gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("criterio:"), FALSE, FALSE, 2);
+  S.dynCrit = gtk_combo_box_text_new();
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.dynCrit), "tau 63.2%");
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(S.dynCrit), "+-10% (t90)");
+  gtk_combo_box_set_active(GTK_COMBO_BOX(S.dynCrit), 0);
+  g_signal_connect(S.dynCrit, "changed", G_CALLBACK(onComboChanged), nullptr);
+  gtk_box_pack_start(GTK_BOX(dynBox), S.dynCrit, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(dynBox), gtk_label_new("frecuencia Hz:"), FALSE, FALSE, 2);
   S.dynFreq = makeSpin(20, 20000, 10, 1000);
   gtk_box_pack_start(GTK_BOX(dynBox), S.dynFreq, FALSE, FALSE, 2);

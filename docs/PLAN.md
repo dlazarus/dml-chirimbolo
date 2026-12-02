@@ -194,6 +194,90 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   ayuda «ctrl+rueda = zoom…» se muestra también aquí. Ojo: los gestos ctrl+rueda y
   arrastre no son automatizables con las tools CU (sin rueda+ctrl ni drag), igual que
   en Transferencia — quedan verificados por simetría con el código EQ probado.
+- [x] **m10 Dinámica: criterio de ataque/release seleccionable (τ 63,2 % por defecto)** —
+  02-dic-2026. Investigación de criterios alternativos (fuentes abajo) → se implementan SOLO
+  dos, el resto queda apuntado para añadir rápido si algún día hace falta.
+  **Qué hay hoy**: banda fija `|envOut − valorRégimen| ≤ 10 % · valorRégimen` sobre la
+  envolvente de salida (`measurement.cpp:545-556`), valor de régimen = el ÚLTIMO sample
+  de cada tramo. Es un criterio "±10 % del valor final" (≈ t90 si la envolvente sube),
+  pero **está normalizado al valor final, no a la distancia recorrida**, y eso es
+  asymétrico: ataque 0.1→1.0 se conforma con llegar a 0.90 (90 % del camino), mientras
+  que release 1.0→0.1 exige 0.11 (≈ 99 % del camino) → el release sale inflado.
+  **Qué se implementa**:
+  1. **`tau` (63,2 %) — NUEVO por defecto**. Definición clásica de constante de tiempo
+     (JAES 2012 ec. 7; KVR: la convención más extendida en hardware): sobre el escalón,
+     `v0` = envolvente JUSTO ANTES del cambio de tramo (régimen previo) y `v1` = valor
+     asentado = **media de la cola del tramo** (últimos ~10 samples de la envolvente, no
+     un único sample). Avance `p(t) = |v0 − envOut(t)| / |v0 − v1|`; **τ = primer t con
+     p ≥ 0.632** desde el borde del tramo. Normalizar a la DISTANCIA hace que ataque y
+     release se midan con el mismo listón (requisito: τ es el 63,2 % del camino, no el
+     63,2 % del nivel).
+  2. **`band10` (±10 %, método actual)** — se conserva tal cual (banda alrededor del valor
+     de régimen) para seguir comparando con las lecturas viejas; lo único que cambia es
+     que el valor de régimen pasa a ser la media de la cola (más robusto, misma semántica).
+  3. **Guarda común**: si `|v0 − v1|` es ínfimo (escalón por debajo del umbral, plugin en
+     bypass, compresión superficial) → `n/d` en vez de un 0 ms falso. Umbral: cambio de
+     menos del 2 % relativo (≈0.17 dB) entre régimen previo y asentado.
+  4. **Selector**: combo `criterio:` en la fila de parámetros de Dinámica, opciones
+     `tau 63.2%` (defecto) y `+-10% (t90)` — texto ASCII (cairo+Sans no glifea `τ`, ya
+     pasaba con ↘/↑). El motor lo recibe con `setDynCriterion(DynCrit)` y el info pinta el
+     criterio usado: `f=1000 Hz · criterio=tau 63.2% · ataque~12 ms · release~180 ms`.
+  5. **Headless**: `CHIRIMBOLO_DYN_CRIT=tau|band10` (defecto `tau`), y `CHIRIMBOLO_DEBUG=1`
+     imprime `v0/v1/avance` del estimador.
+  **No se hace** (simpleza): seguir con envolvente a 1 kHz (resolución 1 ms; suficiente
+  para τ ≥ pocos ms; los ataques sub-ms de Fairchild/1176 —200-800 µs y 20-800 µs— no son
+  medibles aquí y no es objetivo). Si algún día hace falta, subir `envRate` a 4-20 kHz.
+  **Hecho así**: los criterios se sacaron a funciones PURAS en `src/dsp/dyncrit.{h,cpp}
+  (dynTailMean / dynHasStep / dynDistCross / dynBandCross)`; `runDyn()` sólo llama y pinta
+  el criterio en el info. Batería SIN plugin: `./build/dyncrit-test` (target CMake
+  `dyncrit-test`) con envolventes exponenciales sintéticas de τ conocida —
+  10 checks, `TODO OK`:
+  ataque τ=20 ms → tau=20,0 ms / band10=44,0 ms (= τ·ln 9); release τ=100 ms → tau=100,0 ms
+  / band10=447 ms (= τ·ln 90); plugin sin memoria → 0 ms; `dynHasStep` con escalón 0,5 % →
+  n/d; cola con spike → régimen estable.
+  End-to-end con dml1073 (tanh SIN memoria): `criterio=tau 63.2% · ataque~0 ms ·
+  release~3 ms` y con `CHIRIMBOLO_DYN_CRIT=band10` lo mismo (3 ms) — correcto: sin memoria
+  no hay τ que medir, y ahí los criterios no pueden diferenciarse. **Pendiente (m10.1)**
+  para cualificar de verdad la divergencia end-to-end: un **plugin de referencia con τ
+  conocida** (`tests/` — CLAP mínimo con gain smoother de un polo, p. ej. 20 ms/200 ms) →
+  debe dar tau≈20 / 200 ms y band10≈44 / 900 ms (2,2 τ y 4,5 τ), y la lectura `tau` debe
+  seguir el knob del plugin con error < 1 ms + 1 punto de envolvente.
+
+  **Métodos aparcados** (implementables sobre el mismo andamiaje: misma señal de 3-4
+  tramos, sólo cambia el post-proceso de la envolvente):
+  - **Tolerancia absoluta en dB** (ANSI/ASA S3.22 / IEC 60118-13; la única vía normativa):
+    paso 55→90 dB y tiempo en asentarse **dentro de 3 dB**; release 90→55 con **4 dB**
+    (más laxo a propósito); tolerancia del medida ±5 ms o ±50 %. Implementación: trabajar
+    la envolvente en dB y buscar el primer t con `|dB(t) − dB_estable| ≤ tol`, tol
+    configurable (3/4). Invariante al nivel: no colapsa con compresión superficial.
+  - **Ajuste exponencial por mínimos cuadrados** de la cola (en lineal o regresión lineal
+    en dB → pendiente = tasa dB/s): da τ sin depender de cruces; robusto a sobreimpulsos y
+    ruido; y revela τ no enteras/multi-etapa. Coste: una regresión por tramo.
+  - **Tasa en dB/s** (Rane: release especificado en dB/s o tiempo para un cambio de 10 dB;
+    `release_time = GR × ajuste / 10 dB`): útil porque en detectores log-domain la
+    trayectoria es recta en dB → reportar la TASA en lugar de un tiempo.
+  - **Multi-etapa / release vs gain reduction**: barrer el nivel del tramo fuerte (2-3
+    saltos: -40/-20/0 dB) y reportar τR por salto. Detecta releases program-dependent
+    (LA2A: 63 % en 125 ms y atenuación completa ~1100 ms; SSL/Fairchild con dos τR).
+  - **Dominio de la modulación (MTF / modulación Efficiency)**: tono con AM a fm variable
+    y medir la profundidad de modulación que sobrevive → esquina fc → `τ = 1/(2π fc)`
+    (Plomp 1987; Moore 2013). Sirve cuando no hay un τ único y no exige escalones enormes.
+  - **Black-box / system identification**: ajustar umbral+ratio+τA+τR minimizando el error
+    de salida frente a datos E/S (DAFx 2023 Simionato et al.; state-space ópticos 2024).
+  **Fuentes** de la comparativa: Giannoulis/Massberg/Reiss JAES 60(6) 2012 (τ=1−1/e,
+  rise 10-90 = τ·ln 9; sesgos de detectores: decoupled mide τR+τA, peak clásico exige
+  τR≫τA); Floru JAES 47:788 1999 (en realimentación la τ del detector se divide por 2 —o
+  por k+1 en log— ⇒ la τ medida depende del ratio; asentamiento ≥3τ; rizado a 2·f0);
+  Rane Dynamics Processors note 155 (86 %/95 % del valor final; dB/s; «no industry
+  standard»); MATLAB *Dynamic Range Control* y Shanon *Audio Dynamics Designer* (10→90 %;
+  factor 2,2 con τ); KVR DSP t=253149 (63 %/90 %/99 %/10-90 % según fabricante);
+  Audioscan *Summary of ANSI S3.22 Tests* + GRAS TN133 (APx «Attack and Release plug-in»,
+  3 dB / 4 dB); Moore, *Choice of Compression Speed in Hearing Aids* 2013 (overshoot/
+  undershoot); Moore et al. AES 140 2016 (burst de Meltzer, criterio 63 %, THD durante
+  compresión y release); Metzler *Audio Measurement Handbook* (bursts para comp/LIM, FFT
+  por fases attack/compression/release); manual DDMF PD v2.6 (**no da ningún número** de
+  ataque/release, sólo envolvente visual + 0.4-1.5 s por nivel en Ramp «> ataque»).
+
 - [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
   null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
 

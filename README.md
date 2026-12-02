@@ -34,7 +34,10 @@ incrustada a la derecha (en la captura la app aún se llamaba "plugdoc", el nomb
   - **THD**: senoidal coherente con armónicos H2–H6 marcados (y aviso de alias), THD y
     THD+N, más espectro.
   - **Dinámica**: envolventes de entrada/salida sobre una señal configurable — silencio
-    inicial + tramo débil + fuerte + débil — con lecturas de ataque/release.
+    inicial + tramo débil + fuerte + débil — con lecturas de **ataque/release** y selector
+    de criterio: **`tau 63.2%`** (constante de tiempo clásica, 63,2 % del camino
+    recorrido — por defecto) o **`+-10% (t90)`** (método histórico: banda sobre el valor
+    final; lee ~2,2 τ al subir y ~4,5 τ al bajar). Si el escalón es ínfimo → `n/d`.
   - **Transferencia**: **curva de transferencia** entrada→salida (nivel barrido en pasos
     de dB sobre senoidal, como la «compression curve» de siempre): gráfico **cuadrado**
     con rejilla de cuadros y diagonal 1:1, rampa que sube (azul) y baja (rojo) para ver

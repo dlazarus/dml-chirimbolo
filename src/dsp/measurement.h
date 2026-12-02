@@ -18,6 +18,13 @@ namespace chirimbolo {
 
 enum class MeasMode { EqImpulse, EqSweep, Thd, Dyn, Transfer };
 
+// Criterio para estimar ataque/release sobre la envolvente de salida (Dyn):
+//   Tau63  — constante de tiempo clasica: 63,2 % del CAMINO recorrido entre el
+//            regimen previo y el asentado. Ataque y release con el mismo liston.
+//   Band10 — metodo historico: banda de +-10 % alrededor del VALOR FINAL (t90 en
+//            la rampa que sube, ~t99 en la que baja; se conserva por compat).
+enum class DynCrit { Tau63, Band10 };
+
 struct Curves {
   MeasMode mode = MeasMode::EqImpulse;
   uint32_t n = 0;
@@ -55,6 +62,7 @@ public:
   // desactiva; fuerte=dur[1]; debil=dur[2])
   void setDyn(double freqHz, const double segDb[3], const double segDurS[3]);
   void setDynSilence(double durS);
+  void setDynCriterion(DynCrit c) { std::lock_guard<std::mutex> g(mtx_); dynCrit_ = c; }
   // Curva de transferencia (dinámica): rampa de nivel de senoidal, x=dB entrada,
   // a=rampa ascendente (dB salida), b=rampa descendente (histéresis/release)
   void setTransfer(double freqHz, double dbFrom, double dbTo, double stepDb, double msPerPoint);
@@ -89,6 +97,7 @@ private:
   int harmonics_ = 6;
   double dynFreq_ = 1000.0, dynSegDb_[3] = {-20.0, 0.0, -20.0}, dynSegDur_[3] = {1.0, 1.0, 4.0};
   double dynSil_ = 1.0;   // silencio inicial (s; 0 = off)
+  DynCrit dynCrit_ = DynCrit::Tau63;   // criterio del estimador ataque/release
   double trFreq_ = 1000.0, trFrom_ = -100.0, trTo_ = 0.0, trStep_ = 1.0, trMs_ = 1000.0;
   int sweepSteps_ = 120;
   int sweepPaceMs_ = 40;
