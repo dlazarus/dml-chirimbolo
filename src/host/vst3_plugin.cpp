@@ -297,7 +297,7 @@ void Vst3Plugin::closeLibrary() {
   if (factory3_)   { factory3_->release();   factory3_   = nullptr; }
   if (factory_)    { factory_->release();    factory_    = nullptr; }
   if (host_)       { delete host_; host_ = nullptr; }
-  if (lib_)        { dlclose(lib_); lib_ = nullptr; }
+  if (lib_)        { keepLibraryLoaded(lib_); lib_ = nullptr; }  // SIN dlclose: ver plugin_backend.h
 }
 
 void Vst3Plugin::unload() {

@@ -91,4 +91,12 @@ public:
 // Factory por extensión de archivo. Devuelve nullptr + err si no hay backend.
 std::unique_ptr<PluginBackend> makeBackend(const std::string &path, std::string &err);
 
+// Descarga de la librería del plugin al expulsarlo: los backends llaman a ESTO en vez de
+// dlclose(). Motivo (hallazgo 05-dic-2026, core en la GUI al «expulsar» TDR Nova VST3):
+// los plugins con hebras propias siguen corriendo un rato tras setActive(false) y, si se
+// les desmapea el código debajo, petan con SIGSEGV en una dirección ya ida. Los host
+// reales (REAPER, Bitwig, yabridge) no descargan nunca el .so de un plugin: guardamos el
+// handle y dejamos que el mapa muera con el proceso. Cuesta ~MBs por plugin distinto.
+void keepLibraryLoaded(void *lib);
+
 }  // namespace chirimbolo

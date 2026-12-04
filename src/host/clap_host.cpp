@@ -125,7 +125,7 @@ void ClapPlugin::unload() {
   deactivate();
   if (plugin_) plugin_->destroy(plugin_);
   if (entry_) entry_->deinit();
-  if (lib_) dlclose(lib_);
+  if (lib_) keepLibraryLoaded(lib_);   // SIN dlclose: ver plugin_backend.h
   plugin_ = nullptr;
   entry_ = nullptr;
   ports_ = nullptr; paramsX_ = nullptr; stateX_ = nullptr; guiX_ = nullptr; latencyX_ = nullptr;

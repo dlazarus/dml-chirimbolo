@@ -239,7 +239,7 @@ void Vst2Plugin::unload() {
   }
   eff_ = nullptr;
   self_ = nullptr;
-  if (lib_) dlclose(lib_);
+  if (lib_) keepLibraryLoaded(lib_);   // SIN dlclose: ver plugin_backend.h
   lib_ = nullptr;
   params_.clear();
   name_.clear(); vendor_.clear(); path_.clear();

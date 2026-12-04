@@ -12,8 +12,15 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <vector>
 
 namespace chirimbolo {
+
+// Ver la declaracion en plugin_backend.h: NUNCA dlclose, solo guardamos el handle.
+void keepLibraryLoaded(void *lib) {
+  static std::vector<void *> keep;
+  if (lib) keep.push_back(lib);
+}
 
 static bool endsWith(const std::string &s, const char *suf) {
   size_t n = std::strlen(suf);
