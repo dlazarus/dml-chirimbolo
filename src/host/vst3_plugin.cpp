@@ -168,7 +168,8 @@ bool Vst3Plugin::load(const std::string &path, std::string &err) {
   if (bin.empty()) { err = "no hay .so dentro del bundle .vst3"; return false; }
 
   lib_ = dlopen(bin.c_str(), RTLD_NOW | RTLD_LOCAL);
-  if (!lib_) { err = std::string("dlopen: ") + (dlerror() ? dlerror() : "?"); return false; }
+  if (!lib_) { const char *e = dlerror();          // UNA sola llamada: la siguiente ya da null
+    err = std::string("dlopen: ") + (e ? e : "?"); return false; }
   auto getFactory = (IPluginFactory *(*)())dlsym(lib_, "GetPluginFactory");
   if (!getFactory) { err = "el .so no exporta GetPluginFactory (¿es un VST3?)"; closeLibrary(); return false; }
   factory_ = getFactory();

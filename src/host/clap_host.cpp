@@ -56,7 +56,8 @@ bool CLAP_ABI ClapPlugin::outPush(const clap_output_events_t *q, const clap_even
 bool ClapPlugin::load(const std::string &path, std::string &err) {
   unload();
   lib_ = dlopen(path.c_str(), RTLD_NOW);
-  if (!lib_) { err = std::string("dlopen: ") + dlerror(); return false; }
+  if (!lib_) { const char *e = dlerror();   // UNA sola llamada: la siguiente ya da null
+    err = std::string("dlopen: ") + (e ? e : "?"); return false; }
 
   entry_ = (const clap_plugin_entry_t *)dlsym(lib_, "clap_entry");
   if (!entry_) { err = "símbolo clap_entry no encontrado"; unload(); return false; }

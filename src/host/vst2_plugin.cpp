@@ -179,7 +179,8 @@ vst_iptr Vst2Plugin::disp(vst_i32 op, vst_i32 index, vst_iptr value, void *ptr, 
 bool Vst2Plugin::load(const std::string &path, std::string &err) {
   unload();
   lib_ = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-  if (!lib_) { err = std::string(dlerror() ? dlerror() : "dlopen falló"); return false; }
+  if (!lib_) { const char *e = dlerror();   // UNA sola llamada: la siguiente ya da null
+    err = std::string(e ? e : "dlopen falló"); return false; }
 
   // SWELL (plugins de Cockos/REAPER) necesita que el host llame a sus shims de
   // módulo ANTES de crear el efecto. Son opcionales.
