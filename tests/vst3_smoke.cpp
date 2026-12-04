@@ -37,6 +37,7 @@
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
+#include "pluginterfaces/vst/ivstmessage.h"   // IConnectionPoint (apreton componente<->controller)
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 
 using namespace Steinberg;
@@ -223,6 +224,22 @@ static int probe(const char *arg) {
         } else ctl = nullptr;
       } else printf("  getControllerClassId: no tiene controller propio\n");
     }
+    if (ctl) printf("  ANTES del apreton: params=%d\n", (int)ctl->getParameterCount());
+
+    // --- 2b) apreton componente<->controller (IConnectionPoint) -----------------
+    // El SDK lo hace con ConnectionProxy (hosting/plugprovider.cpp connectComponents):
+    //   compICP->connect(contrICP) y contrICP->connect(compICP).
+    // Sin esto muchos plugins NO exponen sus parametros (medido: params=0).
+    IConnectionPoint *cpComp = nullptr, *cpCtrl = nullptr;
+    tresult rc1 = comp->queryInterface(IConnectionPoint::iid.toTUID(), (void **)&cpComp);
+    tresult rc2 = ctl ? ctl->queryInterface(IConnectionPoint::iid.toTUID(), (void **)&cpCtrl)
+                      : kNoInterface;
+    printf("  IConnectionPoint comp/ctrl    %s / %s\n", tr(rc1), tr(rc2));
+    if (rc1 == kResultOk && cpComp && rc2 == kResultOk && cpCtrl) {
+      printf("  connect(comp -> ctrl)         %s\n", tr(cpComp->connect(cpCtrl)));
+      printf("  connect(ctrl -> comp)         %s\n", tr(cpCtrl->connect(cpComp)));
+    }
+    if (ctl) printf("  DESPUES del apreton: params=%d\n", (int)ctl->getParameterCount());
     if (ctl) dumpParams(ctl);
 
     // --- 3) buses de audio ------------------------------------------------------
@@ -296,6 +313,7 @@ static int probe(const char *arg) {
 
       printf("  setProcessing(false)            %s\n", tr(ap->setProcessing(false)));
       printf("  setActive(false)                %s\n", tr(comp->setActive(false)));
+      if (cpComp && cpCtrl) { cpComp->disconnect(cpCtrl); cpCtrl->disconnect(cpComp); }
       printf("  setupProcessing(kOffline)       %s\n", [&] {
         ProcessSetup po{}; po.processMode = kOffline; po.symbolicSampleSize = kSample32;
         po.sampleRate = 48000.0; po.maxSamplesPerBlock = 4096;
@@ -304,6 +322,8 @@ static int probe(const char *arg) {
       ap->release();
     }
 
+    if (cpCtrl) cpCtrl->release();
+    if (cpComp) cpComp->release();
     if (ctl) ctl->release();
     comp->terminate();
     comp->release();

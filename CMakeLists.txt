@@ -14,6 +14,26 @@ add_library(chirimbolo_core STATIC
   src/host/vst2_plugin.cpp
   src/host/backend_factory.cpp
 )
+
+# --- backend VST3 (m9/fm1) -------------------------------------------------
+# Usa las cabeceras del SDK vendorizadas (third_party/vst3-include, las baja build.sh).
+# Se enlazan solo los .cpp minimos del SDK: funknown.cpp (FUID/FUnknownPrivate) y los
+# que definen los iids/FID. Nada mas del SDK se compila.
+set(VST3INC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst3-include)
+if(EXISTS ${VST3INC}/pluginterfaces/base/funknown.h)
+  target_sources(chirimbolo_core PRIVATE
+    src/host/vst3_plugin.cpp
+    ${VST3INC}/pluginterfaces/base/funknown.cpp
+    ${VST3INC}/pluginterfaces/base/coreiids.cpp
+    ${VST3INC}/base/source/baseiids.cpp
+    ${VST3INC}/public.sdk/source/common/commoniids.cpp
+    ${VST3INC}/public.sdk/source/vst/vstinitiids.cpp
+  )
+  target_include_directories(chirimbolo_core PUBLIC ${VST3INC})
+  target_compile_definitions(chirimbolo_core PUBLIC CHIRIMBOLO_HAVE_VST3=1)
+else()
+  message(STATUS "Sin third_party/vst3-include: backend VST3 DESACTIVADO (./build.sh lo baja)")
+endif()
 target_include_directories(chirimbolo_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clap-include

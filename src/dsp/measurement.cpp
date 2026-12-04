@@ -74,6 +74,31 @@ Curves Engine::snapshot() {
   return cur_;
 }
 
+void Engine::paceReset() {
+  if (!maxRtRead_) {                       // el env se lee una vez, sin tocar el ctor
+    maxRtRead_ = true;
+    const char *e = getenv("CHIRIMBOLO_MAX_RT");
+    if (e) maxRt_ = atof(e);
+  }
+  if (maxRt_ <= 0.0) return;
+  srPass_ = reqSr_;
+  paceT0_ = std::chrono::steady_clock::time_point{};
+  paceAudio_ = 0.0;
+}
+
+// Espera lo que falta para no ir mas rapido de `maxRt_` veces el tiempo real.
+void Engine::paceBlock(uint32_t frames) {
+  if (maxRt_ <= 0.0) return;
+  if (paceT0_.time_since_epoch().count() == 0) {
+    paceT0_ = std::chrono::steady_clock::now();
+    paceAudio_ = 0.0;
+  }
+  paceAudio_ += (double)frames / (srPass_ * maxRt_);
+  double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - paceT0_).count();
+  double ahead = paceAudio_ - elapsed;
+  if (ahead > 0.002) std::this_thread::sleep_for(std::chrono::duration<double>(ahead));
+}
+
 void Engine::run() {
   while (!quit_) {
     if (!running_) {
@@ -108,6 +133,7 @@ void Engine::run() {
 // ---------------------------------------------------------------------------
 void Engine::runEqImpulse() {
   auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
+  paceReset();
   const uint32_t block = 256;
   uint32_t n = 0;
   std::vector<float> inL, inR, capL, capR;
@@ -143,6 +169,7 @@ void Engine::runEqImpulse() {
       std::fill(outBL.begin(), outBL.end(), 0.f);
       std::fill(outBR.begin(), outBR.end(), 0.f);
       plugin_.process(inC, outC, block);
+      paceBlock(block);
       memcpy(capL.data() + off, outBL.data(), block * sizeof(float));
       memcpy(capR.data() + off, outBR.data(), block * sizeof(float));
       // el impulso solo va en el primer bloque; el resto de la entrada es 0
@@ -198,6 +225,7 @@ void Engine::runEqImpulse() {
 void Engine::runEqSweep() {
   auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
   const uint32_t N = 16384;
+  paceReset();
   const uint32_t block = 256;
   const uint32_t warmWindows = 2;      // régimen del DSP antes de capturar
   RealFft fft(N);
@@ -271,6 +299,7 @@ void Engine::runEqSweep() {
           std::fill(oL.begin(), oL.end(), 0.f);
           std::fill(oR.begin(), oR.end(), 0.f);
           plugin_.process(inC, oC, block);
+          paceBlock(block);
           if (w == warmWindows) {
             memcpy(capL.data() + off, oL.data(), block * sizeof(float));
             memcpy(capR.data() + off, oR.data(), block * sizeof(float));
@@ -338,6 +367,7 @@ void Engine::runThd() {
   const uint32_t W = 16384;
   RealFft fftW(W);
   std::vector<float> buf(W), capL(W), capR(W), wM(W), wS(W);
+  paceReset();
   const uint32_t block = 256;
   std::vector<float> oL(block), oR(block);
   float *oC[2] = {oL.data(), oR.data()};
@@ -363,6 +393,7 @@ void Engine::runThd() {
         for (uint32_t j = 0; j < block; ++j) { buf[j] = (float)(amp * std::sin(ph)); ph += dph; }
         plugin_.drainPluginEvents();
         plugin_.process(inC, oC, block);
+        paceBlock(block);
         if (pass == 2) {
           memcpy(capL.data() + off, oL.data(), block * sizeof(float));
           memcpy(capR.data() + off, oR.data(), block * sizeof(float));
@@ -471,6 +502,7 @@ void Engine::runThd() {
 // ---------------------------------------------------------------------------
 void Engine::runDyn() {
   auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
+  paceReset();
   const uint32_t block = 256;
   const uint32_t envRate = 1000;
   std::vector<float> buf(block), oL(block), oR(block);
@@ -525,6 +557,7 @@ void Engine::runDyn() {
       }
       plugin_.drainPluginEvents();
       plugin_.process(inC, oC, block);
+      paceBlock(block);
       for (uint32_t j = 0; j < block && off + j < total; ++j) {
         float outS = (ms && stereoOut) ? 0.5f * (oL[j] + oR[j]) : oL[j];
         pkIn  = std::max(pkIn,  std::fabs(buf[j]));
@@ -650,6 +683,7 @@ void Engine::runDyn() {
 // ---------------------------------------------------------------------------
 void Engine::runTransfer() {
   auto stillMine = [&](MeasMode m) { std::lock_guard<std::mutex> g(mtx_); return mode_ == m; };
+  paceReset();
   const uint32_t block = 256;
   std::vector<float> buf(block), oL(block), oR(block);
   float *oC[2] = {oL.data(), oR.data()};
@@ -718,6 +752,7 @@ void Engine::runTransfer() {
         }
         plugin_.drainPluginEvents();
         plugin_.process(inC, oC, block);
+        paceBlock(block);
         if (track) {
           for (uint32_t j = 0; j < block; ++j) {
             float s = (ms && stereoOut) ? 0.5f * (oL[j] + oR[j]) : oL[j];

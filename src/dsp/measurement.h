@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <mutex>
 #include <thread>
+#include <chrono>
+#include <cstdlib>
 #include <vector>
 
 #include "host/plugin_backend.h"
@@ -74,6 +76,12 @@ public:
 
 private:
   void run();
+  // Ritmo de proceso: por defecto vamos MAS RAPIDO que real (lo suyo para medir), pero
+  // hay plugins con hebras internas que se caen a 10x y puentes tipo yabridge asumen
+  // ritmo real. CHIRIMBOLO_MAX_RT=1 limita a tiempo real (0.5 = media velocidad;
+  // 0 = sin limite, defecto). Ver docs/PLAN.md (m9/fm1, crash flaky de TDR Nova).
+  void paceReset();
+  void paceBlock(uint32_t frames);
   void runEqImpulse();
   void runEqSweep();
   void runThd();
@@ -98,6 +106,11 @@ private:
   double dynFreq_ = 1000.0, dynSegDb_[3] = {-20.0, 0.0, -20.0}, dynSegDur_[3] = {1.0, 1.0, 4.0};
   double dynSil_ = 1.0;   // silencio inicial (s; 0 = off)
   DynCrit dynCrit_ = DynCrit::Tau63;   // criterio del estimador ataque/release
+  double maxRt_ = 0.0;                            // CHIRIMBOLO_MAX_RT (0 = sin limite)
+  bool   maxRtRead_ = false;
+  std::chrono::steady_clock::time_point paceT0_{};
+  double paceAudio_ = 0.0;
+  double srPass_ = 48000.0;                       // sr del pase en curso
   double trFreq_ = 1000.0, trFrom_ = -100.0, trTo_ = 0.0, trStep_ = 1.0, trMs_ = 1000.0;
   int sweepSteps_ = 120;
   int sweepPaceMs_ = 40;

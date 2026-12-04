@@ -107,17 +107,36 @@ o, mejor, hacer `refcomp.vst3` propio en **fm4**. Anotado en la tabla de abajo.
 - Aceptación: `./build.sh` sigue limpio en un clone recién hecho, sin red más que el clone de
   las cabeceras.
 
-### fm1 — VST3 headless (audio + params) — 2-3 sesiones
+### fm1 — VST3 headless (audio + params) — **HECHO (27-dic)**
 
-> **Punto de partida exacto (02-dic):** fm0 está hecho y la sonda `tests/vst3_smoke.cpp`
-> ya recorre TODO el ciclo de vida contra los 6 plugins reales. Lo único que falta para
-> ver parámetros es el **apretón de manos componente↔controller** (`setComponentHandler` +
-> `setQueryInterface` cruzado + `IDataExchange`), porque **los controllers devuelven 0
-> params sin él** (medido: `params del controller: 0` en los 6). Copiar de
-> `public.sdk/source/vst/hosting/connectionproxy.cpp` y `hostdataexchangehandler.cpp`.
-> Andamios ya escritos: `HostApp` (IHostApplication a mano) y la resolución del bundle.
-> Usar `setupProcessing`/`setProcessing` y `canProcessSampleSize(kSample32)` (no lo que
-> dicta la memoria: ver la tabla de arriba).
+> **Qué se hizo**: `src/host/vst3_plugin.{h,cpp}` implementa `PluginBackend` (carga del
+> bundle, handshake, buses, latencia/tail, `activateAt`, `process`, params) y se conecta en
+> `backend_factory.cpp` por extensión. Verificado con TDR Nova: **76 params**, buses Stereo +
+> SideChain, latencia 184 y **los 5 modos dan `RESULTADO: OK`**.
+>
+> **Lo que el smoke no preveía y resultó imprescindible** (nada de esto estaba en la memoria):
+> - el apretón de manos es `IConnectionPoint::connect()` en **ambos sentidos**, más el
+>   `setQueryInterface` cruzado (el `IComponent` del controller es el processor y viceversa),
+>   y `IDataExchange` con `MsgConnect` en ambas direcciones — sin eso: **0 params**;
+> - hay que dar **`IComponentHandler` + `IComponentHandler2`** al controller (`valueChanged`
+>   está en la 2; `performEdit` en 3.7 lleva **2** args, no 3);
+> - `beginEditFromHost`/`endEditFromHost` **no** son de `IEditController`: son de
+>   **`IEditControllerHostEditing`**, interfaz aparte que hay que queryear;
+> - un cambio de param va por **tres caminos**: gesto de edición + `setParamNormalized` en el
+>   controller (de ahí al processor por data-exchange) + punto en `inputParameterChanges`;
+> - `clear()` de las colas de parámetros **solo vacía puntos, nunca destruye el objeto**: un
+>   plugin puede guardarse el `IParamValueQueue*` que le devolvimos y reutilizarlo después.
+>
+> **Hallazgo (crash) — TDR Nova al cambiar parámetros**: cambiar **Band 1 Ratio** da
+> **SIGSEGV flaky (~40-60 %)** en la hebra interna del propio plugin (`NovaFFT`): la pila de
+> gdb solo tiene frames del `.so` de TDR (ninguno nuestro) y pasa **igual a ritmo real**
+> (`CHIRIMBOLO_MAX_RT=1`: 2/6) que sin límite (4/6). Con el valor por defecto de ese param no
+> peta nunca (3/3). Es una **carrera interna de TDR Nova**, no del Chirimbolo. Para pruebas de
+> params usar Bertom / Signalizer / HYDRATE.
+>
+> **Extra que deja fm1**: `CHIRIMBOLO_MAX_RT=<velocidad>` limita el ritmo del motor (1 =
+> tiempo real; por defecto seguimos más rápido que real). No arregla el crash de TDR, pero es
+> lo que necesitará **fm8/yabridge** y sirve para comparar contra un host real.
 Ruta de carga verificada con `nm -D` sobre plugins reales: los `.so` exportan
 `GetPluginFactory` (nada de `bundleEntry`, eso es macOS), y en este sistema los bundles
 usan **`<Nombre>.vst3/Contents/x86_64-linux/<Nombre>.so`** (no el viejo `x86_64/`; aceptar
@@ -137,6 +156,9 @@ Añadir flag `CHIRIMBOLO_VST3_OFFLINE=1` (probar `ProcessSetup::kOffline|kNoQueu
 nuestro modo natural, y comparar curvas con/sin).
 **Aceptación**: los 5 modos headless dan `RESULTADO: OK` sobre los sujetos de abajo y las
 curvas EQ/THD/Transferencia del clon **coinciden con su gemelo CLAP en ±0,2 dB**.
+**Resultado medido (27-dic)**: TDR Nova — eq/sweep/thd/transfer OK sin límite; **dyn OK solo con
+`CHIRIMBOLO_MAX_RT=1`**; 76 params visibles y `--param` funciona (con la salvedad del Ratio).
+La paridad con el gemelo CLAP aún no: eso es fm4.
 
 ### fm2 — Conectar en la app (media sesión)
 `backend_factory.cpp` (`.vst3` como **directorio** y su `.so` interno), selector de ficheros

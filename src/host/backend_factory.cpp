@@ -5,6 +5,9 @@
 #include "host/plugin_backend.h"
 #include "host/clap_host.h"
 #include "host/vst2_plugin.h"
+#if CHIRIMBOLO_HAVE_VST3
+#include "host/vst3_plugin.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -26,8 +29,12 @@ std::unique_ptr<PluginBackend> makeBackend(const std::string &path, std::string 
 
   if (endsWith(low, ".vst3") || low.find(".vst3/") != std::string::npos ||
       low.find(".vst3\\") != std::string::npos) {
-    err = "backend VST3 todavía no implementado (m9)";
+#if CHIRIMBOLO_HAVE_VST3
+    return std::make_unique<Vst3Plugin>();   // .vst3 es un DIRECTORIO (se resuelve el .so interno)
+#else
+    err = "backend VST3 no compilado: faltan third_party/vst3-include (ejecuta ./build.sh)";
     return nullptr;
+#endif
   }
   if (endsWith(low, ".lv2")) { err = "backend LV2 todavía no implementado"; return nullptr; }
 
@@ -35,7 +42,7 @@ std::unique_ptr<PluginBackend> makeBackend(const std::string &path, std::string 
   if (endsWith(low, ".so") || endsWith(low, ".vst") || endsWith(low, ".dll"))
     return std::make_unique<Vst2Plugin>();
 
-  err = "no hay backend para esta ruta (.clap, .so/.vst = VST2, .vst3 pendiente)";
+  err = "no hay backend para esta ruta (.clap, .vst3, .so/.vst = VST2)";
   return nullptr;
 }
 
