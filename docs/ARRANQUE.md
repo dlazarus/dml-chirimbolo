@@ -32,6 +32,8 @@ CHIRIMBOLO_MEASURE=eq ./build/chirimbolo-cli ~/.vst3/"TDR Nova.vst3"     # VST3 
 ./build/chirimbolo-cli ~/.vst3/"TDR Nova.vst3" 2>&1 | sed -n '1,12p'
    # tabla de params: INDICE + id NATIVO (0x0030 Band 1 selected … 0x70727374 Program)
    # --param se usa por INDICE:  ./build/chirimbolo-cli ~/.vst3/"TDR Nova.vst3" --param 4=0.1
+./build/chirimbolo-cli ~/.vst3/"NOEXISTE.vst3"   # error LIMPIO: «ERROR carga: dlopen: … No such
+   # file or directory», rc=1 y SIN core (antes de fm2 esto petaba por el doble dlerror())
 # dyn con TDR Nova NO entra en la bateria: es INESTABLE (crash incluso a ritmo real).
 # Para dyn usar tests/refcomp (tau conocida) o dml1073. Ver el hallazgo del crash abajo.
 ```

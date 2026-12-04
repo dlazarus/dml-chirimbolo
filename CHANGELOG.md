@@ -20,6 +20,12 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
     con el identificador real del plugin (CLAP: `clap_id`; VST3: `ParamID` en hex, p. ej.
     `0x0034` = Band 1 Frequency de TDR Nova). Nuevo `PluginBackend::nativeParamId()` y
     `paramsIdIsNative()` (en CLAP el id expuesto ya es el nativo; en VST3/VST2 no).
+- **Arreglado otro crash nuestro al fallar `dlopen`** (afectaba a los **tres** backends): el
+  mensaje de error se construía con `dlerror() ? dlerror() : "?"`, y `dlerror()` **consume** el
+  error → la segunda llamada devuelve `null` → `std::string + nullptr` → SIGSEGV en libc. Cualquier
+  ruta que no fuera un plugin (p. ej. `~/.vst3/NOEXISTE.vst3`) **tumbaba la aplicación en vez de
+  avisar**. Ahora los tres capturan el mensaje en una variable; la barra roja puede por fin
+  mostrar «dlopen: … cannot open shared object file».
 - **Arreglado un crash nuestro al «expulsar» un VST3** (hallazgo 05-dic, core en la GUI al
   expulsar TDR Nova con la medición en marcha): `unload()` hacía **`dlclose()`** y las hebras
   propias del plugin (`NovaFFT`) seguían corriendo → SIGSEGV ejecutando código ya desmapeado

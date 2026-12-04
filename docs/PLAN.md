@@ -207,6 +207,12 @@ quinto modo se valida en los otros sujetos (refcomp/dml1073 sí dan dyn OK en VS
 > unos MB por plugin distinto. Verificado con 5 ciclos carga→`process()`→descarga de TDR Nova
 > (`rc=0`) y «expulsar» con marcha ON en la GUI.
 >
+> **Y otro bug nuestro cazado al probar los errores**: los tres backends construían el mensaje
+> con `dlerror() ? dlerror() : "?"` — pero `dlerror()` **consume** el error, la segunda llamada
+> devuelve `null` y `std::string + nullptr` petaba en libc. O sea: una ruta que no era un plugin
+> (p. ej. `~/.vst3/NOEXISTE.vst3`) **tumbaba la app** en vez de avisar. Los tres capturan ahora el
+> mensaje en una variable (`const char *e = dlerror();`) y lo usan una vez.
+>
 > **Aparte (no es nuestro)**: `thd` con TDR Nova es flaky (1/4 SIGSEGV interno a mitad del
 > barrido). `vst3-smoke` sigue dando `RESULTADO: OK` en los **6** VST3 del sistema → son los
 > candidatos de fm3 (Bertom = GUI pesada; Chorus Pedal = la «prueba fallida» a diagnosticar).
