@@ -868,6 +868,13 @@ static gboolean fitPluginWindow(gpointer) {
     int nh = std::max(140, (int)(wa.height + dh));
     gtk_window_resize(GTK_WINDOW(S.plugWin), nw, nh);
   }
+  // que la ventana NO pueda quedarse por debajo del tamano de la GUI del plugin: el hijo X
+  // foraneo no participa en el scroll de GTK, asi que encogerla RECORTA la GUI sin poder
+  // usar las barras de desplazamiento (error visto 05-dic con un VST3 de 688x344).
+  GdkGeometry gh{};
+  gh.min_width  = (gint)S.guiW;
+  gh.min_height = (gint)S.guiH;
+  gtk_window_set_geometry_hints(GTK_WINDOW(S.plugWin), nullptr, &gh, GDK_HINT_MIN_SIZE);
   // colocarla a la derecha (tapando lo mínimo del gráfico)
   GdkWindow *root = gdk_get_default_root_window();
   int sw = root ? gdk_window_get_width(root) : 1920;
@@ -1027,6 +1034,7 @@ static void unloadPlugin() {
   if (S.be) { S.be->unload(); S.be.reset(); }
   S.loaded = false;
   S.guiEmbedded = false;
+  S.guiW = S.guiH = 0;              // la GUI del plugin ya no existe: nada que reencajar
   S.stored.reset();
   S.cur = Curves();
   if (S.plugWin) {
@@ -1034,7 +1042,12 @@ static void unloadPlugin() {
     char t[256]; snprintf(t, sizeof t, "Chirimbolo · plugin");
     gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
   }
-  if (S.embedArea) gtk_widget_queue_draw(S.embedArea);
+  if (S.embedArea) {
+    // devolvemos el área de incrustación a su tamaño base: si no, el plugin anterior
+    // deja su tamano pedido y la ventana del plugin nace enorme con el siguiente
+    gtk_widget_set_size_request(S.embedArea, 204, 400);
+    gtk_widget_queue_draw(S.embedArea);
+  }
   setBackendChip(nullptr);
   syncControlSensitivity();
   gtk_widget_queue_draw(S.graph);
@@ -1539,6 +1552,20 @@ static gboolean tickPoll(gpointer) {
     if (c.serial != S.cur.serial) {
       S.cur = std::move(c);
       gtk_widget_queue_draw(S.graph);
+    }
+  }
+  // El plugin puede PEDIR otro tamano de su GUI (VST3: IPlugFrame::resizeView; en CLAP
+  // cuando el usuario cambia de tamano de interfaz). El backend solo apunta el numero
+  // (guiGetSize lo devuelve), asi que lo recogemos aqui por polling y reencajamos la
+  // ventana — nunca llamamos a GTK desde la hebra del plugin.
+  if (S.loaded && S.be && S.be->guiCreated()) {
+    uint32_t w = 0, h = 0;
+    if (S.be->guiGetSize(w, h) && (w != S.guiW || h != S.guiH)) {
+      S.guiW = w; S.guiH = h;
+      gtk_widget_set_size_request(S.embedArea, (int)w, (int)h);
+      fitPluginWindow(nullptr);
+      char m[128]; snprintf(m, sizeof m, "el plugin ha redimensionado su GUI: %ux%u", w, h);
+      setStatus(m);
     }
   }
   return G_SOURCE_CONTINUE;
