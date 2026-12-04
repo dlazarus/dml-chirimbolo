@@ -38,11 +38,12 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
-> **Estado (27-dic): fm0 y fm1 HECHOS** (commits `eb8e454`, `54e7fd0`). **Siguiente = fm2**:
-> selector de archivos con dos modos (archivos / carpeta `.vst3`) y chip del backend en la GUI;
-> después fm3 (GUI VST3 por X11) y fm4 (`refdsp` + `format_parity.sh`). Comprobaciones de
-> arranque y el hallazgo del crash de TDR Nova: `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen
-> 10/10 (`dml1073` + `refcomp`).
+> **Estado (05-dic): fm0, fm1 y fm2 HECHOS** (commits `eb8e454`, `54e7fd0`, + fm2 en esta
+> sesión). **Siguiente = fm3** (GUI VST3 por X11: `IPlugView` desde el controller,
+> `attached(xid)`, sync de knobs en los dos sentidos), y después fm4 (`refdsp` multi-formato +
+> `format_parity.sh`, que es lo que da la paridad de verdad). Comprobaciones de arranque y los
+> hallazgos de crash (TDR Nova + el `dlclose` nuestro): `docs/ARRANQUE.md`. Los 5 modos con CLAP
+> siguen 10/10 (`dml1073` + `refcomp`); TDR Nova da eq/sweep/transfer OK y `thd` es flaky.
 
 Objetivo: que **cualquier formato** entre por `PluginBackend` y dé **los mismos números**
 que el CLAP. La interfaz ya está hecha (`src/host/plugin_backend.h`) y el motor de medición
@@ -170,11 +171,51 @@ y 1/2 crash en el clon limpio — el ritmo real *reduce* pero no elimina). 76 pa
 quinto modo se valida en los otros sujetos (refcomp/dml1073 sí dan dyn OK en VST3? aún no probado
 => tarea de fm2). La paridad con el gemelo CLAP aún no: eso es fm4.
 
-### fm2 — Conectar en la app (media sesión)
-`backend_factory.cpp` (`.vst3` como **directorio** y su `.so` interno), selector de ficheros
-GTK capaz de elegir directorios, chip `backendName()` (CLAP/VST2/VST3/LV2) en el cabecero y
-**errores de carga en la GUI** (hoy solo salen por consola). El `--param` del CLI pasa a ser
-por **índice**, imprimiendo el mapeo al id real del plugin.
+### fm2 — Conectar en la app — **HECHO (05-dic)**
+
+> Hecho y **verificado en la GUI** (no solo compilado): chip, dos modos del navegador, errores
+> en rojo y `--param` por índice con el id real.
+>
+> - **Navegador con dos modos**. GTK3 **no puede** mezclar archivos y carpetas en un mismo
+>   chooser: `ACTION_OPEN` solo deja archivos y `ACTION_SELECT_FOLDER` solo carpetas (por eso
+>   no existe `gtk_file_chooser_set_select_folder`). Solución: botón **«Carpeta VST3…»** que abre
+>   un segundo chooser de carpetas arrancando en `~/.vst3`, y `loadPlugin(carpeta)` → el factory
+>   ve `.vst3` → `Vst3Plugin::load` → `resolveBinary()` encuentra el `.so` interno. El modo
+>   archivo (`Cargar`) queda para `.clap`/`.so` (y ya **no** hay filtro `*.vst3`: un patrón de
+>   GtkFileFilter no casa con una carpeta, así que era una trampa visual).
+> - **Chip del backend** en el cabecero (`S.backendChip`, CSS propio aplicado con
+>   `applyCss()` tras `gtk_init`): `CLAP`/`VST2`/`VST3` en azul, **«sin backend»** en rojo. La
+>   barra de estado ahora lleva el backend y la latencia: `TDR Nova [VST3] · 2 in / 1 out ·
+>   lat 184 · 76 params`.
+> - **Errores de carga en la GUI**: `setStatusErr()` pinta la barra en rojo y repite por stderr
+>   (antes los fallos de backends solo se veían por consola). Incluye el caso «modo carpeta
+>   pero la carpeta no es un bundle»: `«/home/dani» no es un bundle .vst3…`.
+> - **`--param` por ÍNDICE + columna «id nativo»** en la tabla del CLI. Añadido a la interfaz:
+>   `PluginBackend::nativeParamId(index)` y `paramsIdIsNative()`. CLAP expone ya su `clap_id`
+>   (`paramsIdIsNative()=true`); VST3 devuelve el `ParamID` en hex (`0x0030`…`0x70727374` el de
+>   Program en TDR Nova) y VST2 habla por índice. Ojo: en CLAP el `ParamInfo.id` **es** el
+>   clap_id, no la posición — de ahí el flag, para no imprimir un mapeo falso.
+>
+> **CRASH NUESTRO cazado en fm2 — `dlclose()` al expulsar.** Al pulsar «expulsar» con un VST3
+> (TDR Nova) y la medición en marcha, la GUI petaba con SIGSEGV en una dirección **ya
+> desmapeada** (`#0 0x…bfcfe in ?? ()`, `si_code: SEGV_MAPERR`, ni un frame nuestro ni del
+> plugin en la pila — y el `.so` de TDR no aparecía en `info sharedlibrary` del core): el
+> `unload()` hacía `dlclose()` y la hebra propia del plugin (`NovaFFT`) siguió corriendo sobre
+> código que ya no estaba. **Ningún backend hace `dlclose` ahora**: los tres (CLAP, VST2, VST3)
+> llaman a `keepLibraryLoaded()` (`backend_factory.cpp`), que guarda el handle y deja el mapa
+> vivo hasta que muera el proceso — igual que los host reales (REAPER, Bitwig, yabridge). Coste:
+> unos MB por plugin distinto. Verificado con 5 ciclos carga→`process()`→descarga de TDR Nova
+> (`rc=0`) y «expulsar» con marcha ON en la GUI.
+>
+> **Aparte (no es nuestro)**: `thd` con TDR Nova es flaky (1/4 SIGSEGV interno a mitad del
+> barrido). `vst3-smoke` sigue dando `RESULTADO: OK` en los **6** VST3 del sistema → son los
+> candidatos de fm3 (Bertom = GUI pesada; Chorus Pedal = la «prueba fallida» a diagnosticar).
+
+**Lo que pedía fm2** (cumplido): `backend_factory.cpp` (`.vst3` como **directorio** y su `.so`
+interno), selector de ficheros GTK capaz de elegir directorios, chip `backendName()`
+(CLAP/VST2/VST3/LV2) en el cabecero y **errores de carga en la GUI** (hoy solo salen por
+consola). El `--param` del CLI pasa a ser por **índice**, imprimiendo el mapeo al id real del
+plugin.
 
 ### fm3 — VST3 GUI (X11) — 1-2 sesiones
 Vista creada desde el **controller** (`createInstance(FID_IPlugView)`),

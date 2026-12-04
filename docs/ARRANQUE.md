@@ -1,14 +1,23 @@
 # Chirimbolo — ARRANQUE (cómo retomar y comprobar)
 
-## 🔴 Empieza aquí (27-dic-2026, v0.2.0 + m9 en curso)
+## 🔴 Empieza aquí (05-dic-2026, v0.2.0 + m9 en curso)
 
-**Prioridad 1: m9 FORMATOS.** Ya hechos **fm0** (cabeceras VST3 vendorizadas + sonda) y
-**fm1** (backend VST3 headless completo: TDR Nova con 76 params, buses, latencia y 4/5 modos).
-**Se empieza por fm2**: selector de archivos con dos modos (archivos / carpeta `.vst3`) + chip
-del backend en la GUI. Después fm3 (GUI VST3 por X11) → fm4 (`refdsp` multi-formato +
-`format_parity.sh`, que es lo que da la paridad de verdad) → fm5 VST2 → fm6/fm7 LV2.
-Plan con criterios de aceptación: `docs/PLAN.md` → «Plan vigente — m9 formatos» (fm1 marcado
-HECHO con las trampas del ABI y el hallazgo del crash de TDR Nova).
+**Prioridad 1: m9 FORMATOS.** Ya hechos **fm0** (cabeceras VST3 vendorizadas + sonda), **fm1**
+(backend VST3 headless: TDR Nova con 76 params, buses, latencia y modos) y **fm2** (el
+multi-formato en la app: navegador con dos modos —archivo / **carpeta `.vst3`** —, chip
+`CLAP/VST2/VST3` en el cabecero, errores de carga en rojo en la barra y `--param` por índice con
+la columna «id nativo»). **Se empieza por fm3: GUI VST3 por X11** — la vista se crea desde el
+**controller** (`createInstance` de `IPlugView`), `attached(xid, kPlatformTypeX11EmbedWindowID)`,
+y se reutiliza el reparenteo ya resuelto para CLAP/VST2; hoy `Vst3Plugin::guiSupportsX11()`
+devuelve `false` a propósito (ver `src/host/vst3_plugin.cpp`, comentario de fm3 al final del
+fichero). Aceptación: editor de un VST3 real dentro de la ventana y que mover un knob cambie la
+curva medida en vivo. Sujetos candidatos (los 6 pasan `vst3-smoke`): **Bertom** (GUI pesada) y
+**Chorus Pedal** (la «prueba fallida» a diagnosticar); sync de knobs en los dos sentidos.
+Después fm4 (`refdsp` multi-formato + `format_parity.sh`, que es lo que da la paridad de verdad)
+→ fm5 VST2 → fm6/fm7 LV2. Plan con criterios de aceptación: `docs/PLAN.md` →
+«Plan vigente — m9 formatos» (fm0/fm1/fm2 marcados HECHOS con las trampas del ABI y los crashes).
+
+**No volver a meter `dlclose()` en los backends** (fm2): ver «Otro crash, ESTE nuestro» abajo.
 
 Antes de tocar nada, comprobar que lo ya hecho sigue en verde:
 
@@ -20,16 +29,35 @@ CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
    # -> ataque~21 ms · release~103 ms (knobs 20/100, criterio tau por defecto)
 ./build/vst3-smoke ~/.vst3/"TDR Nova.vst3"          # ciclo de vida VST3 (param=76 tras el handshake)
 CHIRIMBOLO_MEASURE=eq ./build/chirimbolo-cli ~/.vst3/"TDR Nova.vst3"     # VST3 midiendo (OK)
+./build/chirimbolo-cli ~/.vst3/"TDR Nova.vst3" 2>&1 | sed -n '1,12p'
+   # tabla de params: INDICE + id NATIVO (0x0030 Band 1 selected … 0x70727374 Program)
+   # --param se usa por INDICE:  ./build/chirimbolo-cli ~/.vst3/"TDR Nova.vst3" --param 4=0.1
 # dyn con TDR Nova NO entra en la bateria: es INESTABLE (crash incluso a ritmo real).
 # Para dyn usar tests/refcomp (tau conocida) o dml1073. Ver el hallazgo del crash abajo.
 ```
 
-**Hallazgo que hay que recordar (crash)**: TDR Nova se cae solo (SIGSEGV en su hebra `NovaFFT`,
+**Otro crash, ESTE NUESTRO (arreglado en fm2 — no volver a `dlclose`)**: al «expulsar» un VST3
+con la medición en marcha, la GUI petaba con SIGSEGV en una dirección **ya desmapeada** (`#0
+0x…bfcfe in ?? ()`, `SEGV_MAPERR`, sin frames nuestros ni del plugin en la pila). Causa:
+`unload()` hacía `dlclose()` y la hebra `NovaFFT` del plugin seguía corriendo sobre código que
+ya no estaba. Ahora **ningún backend descarga el `.so`**: los tres llaman a `keepLibraryLoaded()`
+(`backend_factory.cpp`), que guarda el handle y deja el mapa vivo hasta morir el proceso (lo que
+hacen REAPER/Bitwig/yabridge). Comprobación:
+
+```bash
+timeout 60 ./build/chirimbolo ~/.vst3/"TDR Nova.vst3"   # y dentro: marcha → expulsar → recargar
+```
+
+Espera: la ventana **sigue viva** tras expulsar con marcha ON, el chip pasa a «sin backend» y al
+recargar vuelve a «VST3». (Reciclar librerías: ~MBs por plugin distinto, a propósito.)
+
+**Hallazgo que hay que recordar (crash del plugin)**: TDR Nova se cae solo (SIGSEGV en su hebra `NovaFFT`,
 sin frames nuestros en la pila) si le llega audio más rápido que real en `dyn` (4/4 sin límite,
 limitar el ritmo a real **reduce pero no elimina** los crashes), al cambiar **Band 1 Ratio**
 (flaky 40-60 %) y a veces al enumerar sus parámetros (~índice [52]). Es del plugin, no nuestro:
-**eq/sweep/thd/transfer con TDR sí son estables**; para `dyn` y para pruebas de params usar
-otro sujeto (refcomp, dml1073, Bertom, Signalizer, HYDRATE).
+**eq/sweep/transfer con TDR son estables**; `thd` es **flaky** (1 de 4 corridas dio SIGSEGV
+interno a mitad del barrido, 05-dic). Para `dyn` y para pruebas de params usar otro sujeto
+(refcomp, dml1073, Bertom, Signalizer, HYDRATE).
 
 La sonda VST3 (`tests/vst3_smoke.cpp`) baja las cabeceras del SDK con `./build.sh` (tag
 `v3.7.14_build_55`, 904 KB, **solo headers** — el SDK es superproyecto con submodulos, por eso

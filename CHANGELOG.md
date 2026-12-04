@@ -4,7 +4,33 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
-### Formatos (m9 en curso — fm0 y fm1 cerrados; siguiente fm2)
+### Formatos (m9 en curso — fm0, fm1 y fm2 cerrados; siguiente fm3)
+- **fm2 HECHO — el multi-formato llega a la aplicación** (verificado en la GUI el 05-dic):
+  - el navegador de archivos tiene **dos modos**: «Cargar» (archivo `.clap` / `.so`) y
+    **«Carpeta VST3…»** (elige el bundle `Nombre.vst3` ENTERO, que es una carpeta; arranca en
+    `~/.vst3`). GTK3 no permite mezclar archivos y carpetas en un mismo chooser
+    (`ACTION_OPEN` vs `ACTION_SELECT_FOLDER`), de ahí los dos botones.
+  - **chip de backend en el cabecero**: `CLAP` / `VST2` / `VST3` (azul) o **«sin backend»**
+    (rojo) — se ve QUÉ formato se está usando sin abrir la consola.
+  - **errores de carga en la barra de estado, en rojo** (antes solo salían por consola), con el
+    backend implicado: «no hay backend para esta ruta», «no se pudo cargar (VST3) …»,
+    «activate() falló …», o ««/home/dani» no es un bundle .vst3 …» al equivocar el modo.
+  - la barra dice ahora `nombre [BACKEND] · 2 in / 1 out · lat 184 · 76 params`.
+  - **`--param` pasa a ser por ÍNDICE** y la tabla del CLI imprime una columna **«id nativo»**
+    con el identificador real del plugin (CLAP: `clap_id`; VST3: `ParamID` en hex, p. ej.
+    `0x0034` = Band 1 Frequency de TDR Nova). Nuevo `PluginBackend::nativeParamId()` y
+    `paramsIdIsNative()` (en CLAP el id expuesto ya es el nativo; en VST3/VST2 no).
+- **Arreglado un crash nuestro al «expulsar» un VST3** (hallazgo 05-dic, core en la GUI al
+  expulsar TDR Nova con la medición en marcha): `unload()` hacía **`dlclose()`** y las hebras
+  propias del plugin (`NovaFFT`) seguían corriendo → SIGSEGV ejecutando código ya desmapeado
+  (`#0 0x…bfcfe in ?? ()`, sin frames nuestros). Ahora **ningún backend hace `dlclose`**:
+  `keepLibraryLoaded()` guarda el handle y deja el mapa vivo hasta que muera el proceso, igual
+  que los host reales (REAPER, Bitwig, yabridge). Cuesta ~MBs por plugin distinto; a cambio
+  expulsar/recargar es seguro. Verificado: 5 ciclos carga→proceso→descarga de TDR Nova sin
+  crash y «expulsar» con marcha ON en la GUI.
+- Ojo (no es nuestro): `thd` con TDR Nova es **flaky** — 1 de 4 corridas dio SIGSEGV interno del
+  plugin a mitad del barrido. eq/sweep/transfer estables; `dyn` sigue fuera de la batería.
+
 - **Un clon limpio + `./build.sh` funciona de cero** (verificado 27-dic: descarga las cabeceras del
   SDK y compila los 4 targets). En ese clon: `dyncrit-test` → `TODO OK`, `refcomp` → ataque~21 ms /
   release~103 ms, `dml1073` y TDR Nova (eq) → `RESULTADO: OK`.
@@ -44,9 +70,9 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
   solo tiene frames del `.so` de TDR: carreras internas del plugin, no del Chirimbolo. Consecuencia
   práctica: la batería de regresión usa refcomp/dml1073 para `dyn` y TDR Nova para eq/sweep/thd/transfer.
 - Selector de archivos de la GUI: en GTK3 **no se pueden elegir carpetas** con `ACTION_OPEN` (no
-  existe `set_select_folder`), así que un bundle `.vst3` se carga eligiendo el `.so` de
-  `Contents/x86_64-linux/` — el factory detecta la ruta `.vst3/` y usa el backend VST3
-  (verificado: `lat=184`). El chooser de dos modos queda para fm2.
+  existe `set_select_folder`); mientras tanto un bundle `.vst3` se cargaba eligiendo el `.so` de
+  `Contents/x86_64-linux/` (el factory detecta la ruta `.vst3/`; verificado: `lat=184`).
+  **Resuelto en fm2** con el botón «Carpeta VST3…» (arriba).
 - `docs/PLAN.md` (fm0) guarda la **tabla de trampas del ABI** cazadas al cotejar con las
   cabeceras: `setupProcessing`/`setProcessing` (no `startProcess`), `canProcessSampleSize`
   recibe el **tamaño simbólico**, `ProcessSetup::maxSamplesPerBlock`, `ParameterInfo::units`,
