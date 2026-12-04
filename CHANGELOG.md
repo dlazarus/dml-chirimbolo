@@ -2,6 +2,23 @@
 
 Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
+## Unreleased
+
+### Docs
+- **m9 FORMATOS declarado PRIORIDAD 1** (abierto 02-dic): `docs/PLAN.md` gana una sección
+  «Plan vigente — m9 formatos» con los sub-hitos **fm0…fm8**, criterios de aceptación por paso
+  y la tabla de **objetos de prueba reales** del equipo (6 VST3 nativos en `~/.vst3`, los
+  gemelos `bx-console-clone`/`d_smoke` en CLAP+VST3+LV2, `dml1073.clap`, `tests/refcomp`).
+- `docs/ARRANQUE.md` refrescado y verificado: bloque «🔴 Empieza aquí» con la batería de
+  regresión (5 modos × 2 plugins), rutas corregidas (`~/mygits/dml-chirimbolo`,
+  `chirimbolo-cli`, `dml1073.clap`) y valores de paridad impulso↔barrido medidos hoy
+  (+0,22 dB impulso / +0,11 dB barrido, fases coincidentes).
+- Corregida la nota VST3 vieja de ARRANQUE, que era **incorrecta** (`ExportPlugin`/
+  `IComponentTable`/`createView(kPlatformTypeX11EmbedWindowID)`): lo verificado con `nm -D` es
+  **`GetPluginFactory`** en `<Nombre>.vst3/Contents/x86_64-linux/<Nombre>.so`.
+- Nuevo `ideas-futuras.md` (escaleta de mejoras; la parte de formatos se promovió a m9 y el
+  resto queda como **m11**, secundario).
+
 ## v0.2.0 — 2026-12-02
 
 Ataque y release con un criterio serio: **constante de tiempo τ (63,2 %)** por defecto,

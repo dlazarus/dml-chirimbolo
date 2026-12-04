@@ -3,6 +3,12 @@
 > Al reanudar el proyecto: leer ESTE fichero y `ARRANQUE.md`. El tracker
 > interno de plan-mode se reconstruye del historial y se pudre: no seguirlo.
 
+> ## 🔴 PRIORIDAD 1 (abierta 02-dic-2026, tras v0.2.0): **m9 FORMATOS**
+> Empezar la sesión nueva por aquí: **VST3 headless → VST3 GUI → DSP de referencia
+> multi-formato (+ paridad) → VST2 de referencia → LV2**. Todo el detalle, con criterios
+> de aceptación y la lista de objetos de prueba reales del sistema, está en
+> **«Plan vigente — m9 formatos»** más abajo. No tocar el motor DSP mientras esto esté abierto.
+
 ## Qué es
 
 Medidor de plugins de audio para Linux (estilo DDMF Plugin Doctor, de quien
@@ -19,11 +25,131 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 - Arch + GNOME/Wayland; la app corre con **GTK3 backend X11 (XWayland)** porque
   la GUI CLAP del plugin se incrusta por X11 (`XReparentWindow` sobre XID del
   host — probado igual en REAPER 7.84 con este sistema).
-- Plugin de prueba: `~/Apolo/plugin/neve1073-clap/build/neve1073.clap`
-  (stereo, 9 params, GUI x11+Cairo 204×819, EQ/HPF/saturación tanh/fase).
-  **NO usar** `Chorus Pedal.vst3` (prueba fallida).
-- Sistema ya tiene: gtk3, cairo, fftw3f, X11, gcc/cmake, lilv (para LV2 futuro).
+- Plugin CLAP de prueba actual: `~/mygits/dml-1073/build/dml1073.clap` (el viejo
+  `~/Apolo/plugin/neve1073-clap` quedó obsoleto al publicar los repos `dml-*`).
+  Patron de dinámica con τ conocida: `tests/refcomp` (en esta repo).
+- Sistema ya tiene (verificado 02-dic con `pacman -Q` y `pkg-config`): gtk3, cairo,
+  fftw3f, X11, gcc/cmake, **lv2 1.18.10** (cabeceras en `/usr/include/lv2`),
+  **lilv 0.28.0** (`pkg-config --libs lilv-0` → `-llilv-0`), serd/sord, wine-staging 11.21.
   CLAP headers 1.2.9 en `third_party/clap-include` (build.sh los clona si faltan).
+  **No hay** `vst3sdk` en el sistema ni en `~` (hay que vendorizarlo, ver fm0).
+  Sin instalar: no hace falta `sudo` para nada de fm0–fm6 (salvo `suil` si algún día
+  se hace la GUI LV2 por esa vía).
+
+## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
+
+Objetivo: que **cualquier formato** entre por `PluginBackend` y dé **los mismos números**
+que el CLAP. La interfaz ya está hecha (`src/host/plugin_backend.h`) y el motor de medición
+solo la ve a ella: **no hay que tocar DSP nuevo**, solo backends.
+
+### fm0 — Cabeceras y decisiones (medio día)
+- Vendorizar **solo cabeceras** VST3 en `third_party/vst3-include` (como `clap-include`:
+  `build.sh` las clona si faltan, versión fijada en el doc). Ruta recomendada: **host escrito
+  a mano estilo `vst2_abi.h`**, sin compilar el SDK (build sigue siendo de segundos).
+  Plan B documentado: SDK completo con `add_subdirectory` si la GUI/`IDataExchange` se atasca.
+- **LV2**: enlazar **lilv** (ya instalado) para bundles con manifest, y además ruta directa
+  `dlopen` + `lv2_descriptor(0)` para bundles SIN manifest — **verificado el 02-dic**: los
+  clones `bx-console-clone.lv2` y `d_smoke.lv2` **no traen `manifest.ttl`**, así que lilv no
+  los ve; en cambio exportan `lv2_generate_ttl` (se puede generar el data-TTL en vuelo).
+- Aceptación: `./build.sh` sigue limpio en un clone recién hecho, sin red más que el clone de
+  las cabeceras.
+
+### fm1 — VST3 headless (audio + params) — 2-3 sesiones
+Ruta de carga verificada con `nm -D` sobre plugins reales: los `.so` exportan
+`GetPluginFactory` (nada de `bundleEntry`, eso es macOS), y en este sistema los bundles
+usan **`<Nombre>.vst3/Contents/x86_64-linux/<Nombre>.so`** (no el viejo `x86_64/`; aceptar
+ambas y también `.so` suelto).
+Pasos: `src/host/vst3_abi.h` (FUnknown/FID, IPluginFactory/2/3, IComponent, IAudioProcessor,
+IController, IParameterChanges/IParamValueQueue, IHostApplication, IComponentHandler,
+ProcessSetup/ProcessData) **cotejado campo a campo con las cabeceras vendorizadas** →
+`src/host/vst3_plugin.{h,cpp}`: factory → clase de audio → `createInstance(IComponent)` →
+`initialize(ctx)` con **`IHostApplication` propio** (algunos plugins bifurcan por nombre de
+host) → controller con `IComponentHandler` stub → params desde `IController::getParameterInfo`
+con **tabla índice↔`Vst::ParamID`** (los ids VST3 son uint32 arbitrarios; la interfaz trabaja
+por índice) → buses `setBusArrangements(kMainStereo)` → `activate(true)`/`setupProcess` /
+`startProcess`/`setActive(true)` → `process()` con **`inputParameterChanges` implementado por
+nosotros** (~60 líneas) para volcar `queueParam()` antes de cada bloque y drenar
+`outputParameterChanges` → `drainPluginEvents()` → `latency()` con `getLatencySamples()`.
+Añadir flag `CHIRIMBOLO_VST3_OFFLINE=1` (probar `ProcessSetup::kOffline|kNoQueuing`, que es
+nuestro modo natural, y comparar curvas con/sin).
+**Aceptación**: los 5 modos headless dan `RESULTADO: OK` sobre los sujetos de abajo y las
+curvas EQ/THD/Transferencia del clon **coinciden con su gemelo CLAP en ±0,2 dB**.
+
+### fm2 — Conectar en la app (media sesión)
+`backend_factory.cpp` (`.vst3` como **directorio** y su `.so` interno), selector de ficheros
+GTK capaz de elegir directorios, chip `backendName()` (CLAP/VST2/VST3/LV2) en el cabecero y
+**errores de carga en la GUI** (hoy solo salen por consola). El `--param` del CLI pasa a ser
+por **índice**, imprimiendo el mapeo al id real del plugin.
+
+### fm3 — VST3 GUI (X11) — 1-2 sesiones
+Vista creada desde el **controller** (`createInstance(FID_IPlugView)`),
+`isFloating/getSize/attached(1.0f, (void*)xid)/removed`, `plugViewClosed/garbageReceived`,
+reutilizando el reparenteo y el `requestedSize` ya resueltos para VST2. Sync de knobs en los
+dos sentidos.
+**Aceptación**: editor de un VST3 real dentro de la ventana, redimensiona, y mover un knob
+cambia la curva medida en vivo.
+
+### fm4 — DSP de referencia multi-formato + paridad — 1-2 sesiones
+Extraer el DSP de `tests/refcomp` a `tests/refdsp/refcomp_dsp.h` (header-only) y envolverlo en
+`refcomp.clap` (ya existe) + **`refcomp.vst3`** + **`refcomp.lv2`** + **`refcomp.vst.so`**.
+La parte fina es escribir un `GetPluginFactory` mínimo propio.
+**`tests/format_parity.sh` + `tests/golden.json`**: mismas lecturas esperadas en todos los
+formatos (τ leída 21/103 ms ±2 con knobs 20/100; band10 55/177 ±10; GR 7,32 dB a 0 dBFS;
+EQ plana ±0,2 dB). Salida `PARIDAD OK n/total`, estilo `harness/level_parity.sh`.
+**Este script pasa a ser la verdad de campo de m9.**
+
+### fm5 — Cerrar el backend VST2 (1 sesión)
+Hoy el backend VST2 **no tiene ni un sujeto de pruebas** (verificado: no hay ningún `.vst.so`
+de terceros; los Rea* de Cockos no son hospedables). `tests/refvst2/`: AEffect con nuestro
+propio `vst2_abi.h`, params, `audioMasterSizeWindow` y editor X11 para probar el reparenteo,
+sobre `refdsp`. Aceptación: entra en la tabla de paridad y la GUI se reparentea.
+
+### fm6 — LV2 (1 sesión con lilv; 3-4 hand-rolled)
+`src/host/lv2_plugin.{h,cpp}`: bundle → instancia; puertos (audio/control, min/max/default,
+log/entero) → `ParamInfo` normalizado; `connect_port` de todos; `lv2_run`;
+`lv2_activate/deactivate/cleanup`; sample rate y block length por `LV2_Options_Interface`;
+latencia desde `lv2:latency`. **Escribir el `manifest.ttl` de `refcomp.lv2`** (sin manifest,
+lilv no lo carga — ver fm0).
+**Aceptación**: `refcomp.lv2` en la tabla de paridad (necesita un manifest propio, ver fm0)
+y un LV2 real del sistema medido de punta a punta.
+
+### fm7 — LV2 GUI (opcional, al final)
+`lv2ui_descriptor()` + tipo `ui:X11UI`, con ventana X11 hija nuestra dentro de un
+`GtkDrawingArea` como parent (la maquinaria ya existe por CLAP/VST2), features `ui:idle` y
+`LV2UI_Feature_WidgetParentWindow`. Si se atasca: **LV2 solo audio y decirlo en el README**.
+
+### fm8 — Windows vía yabridge (bonus, 1 sesión) y cierre
+yabridge 5.x expone VST2/VST3/CLAP de Windows como **VST3/LV2/CLAP nativos** (verificado en
+su README) → Windows entra por la puerta de formatos que ya tengamos, sin tocar Wine desde la
+app. Riesgo: yabridge asume ritmo realtime y nuestro motor va «más rápido que real» → añadir
+`CHIRIMBOLO_MAX_RT=1` (throttle). Cierre: METODOLOGIA/DECISIONES, m9 `[x]` con la tabla de
+paridad pegada, README (formatos + «un `.vst3` es una carpeta»), CHANGELOG **v0.3.0** y CI que
+ejecte `dyncrit-test` + `format_parity`.
+
+### Objetos de prueba reales en este equipo (inventariado 02-dic)
+| Ruta | Formato | Para qué sirve |
+|---|---|---|
+| `~/.vst3/TDR Nova.vst3` | VST3 (ELF x86_64, `GetPluginFactory` ✓) | **sujeto principal**: EQ dinámico/multibanda → Transfers y Dinámica |
+| `~/.vst3/Bertom_EQCurveAnalyzer2.vst3` | VST3 | análisis/espectro, GUI pesada (estrés de fm3) |
+| `~/.vst3/{HYDRATE,PEEK,Signalizer,Chorus Pedal}.vst3` | VST3 | variedad de factories/GUI; Chorus Pedal = la «prueba fallida» a diagnosticar |
+| `~/Apolo/winvst-linux/work/bin/bx-console-clone.{clap,vst3,lv2}` | 3 formatos, **mismo DSP** | **validación cruzada de oro**: la curva del VST3 debe dar lo que ya da el CLAP |
+| `~/Apolo/winvst-linux/work/bin/d_smoke.{clap,vst3,lv2}` | 3 formatos, pequeño (60-88 KB) | banco de humo rápido |
+| `~/mygits/dml-1073/build/dml1073.clap` | CLAP | regresión CLAP (no debe romperse al añadir backends) |
+| `tests/refcomp/build/refcomp.clap` | CLAP | patrón con τ conocida (base de fm4) |
+| `/usr/lib/lv2/*` | solo **especificación** LV2 (cabeceras/bundles de spec) | no hay plugins LV2 reales instalados → hay que fabricarlos (fm4) |
+| ninguno | VST2 | fm5 existe por esto |
+
+### NO hacer mientras m9 esté abierto
+No tocar el motor DSP; no ir a la GUI VST3 antes de la paridad headless; nada de MIDI/eventos;
+nada de `getState/setState` (VST3 `IStream`) hasta que haga falta para presets; nada de
+Wine/yabridge con los formatos nativos sin paridad; nada de GUI LV2 antes del audio LV2.
+
+### Riesgos
+*Layout* de vtables (mitiga: cabeceras fijadas + paridad numérica contra el CLAP gemelo);
+plugins que bifurcan por nombre de host (`IHostApplication` honesto); params que solo viven en
+el controller (plan B: `IDataExchange`); builds largos si se usa el SDK completo (`timeout 300`,
+y mejor no compilar el SDK); GUIs VST3 que no acatan el reparenteo (mismo secuestro de ventana
+top-level que en VST2).
 
 ## Hitos
 
@@ -302,8 +428,12 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
   por fases attack/compression/release); manual DDMF PD v2.6 (**no da ningún número** de
   ataque/release, sólo envolvente visual + 0.4-1.5 s por nivel en Ramp «> ataque»).
 
-- [ ] **m9 fase 2** — backend VST3 (vst3sdk, GUI a investigar), LV2 opcional,
-  null-test A/B, espectrograma 2D, CPU, panel de params nativo si hace falta.
+- [ ] **m9 fase 2 — FORMATOS (🔴 PRIORIDAD 1, abierta 02-dic)** — desglosado arriba en
+  **«Plan vigente — m9 formatos»** con sub-hitos fm0…fm8 y criterios de aceptación.
+  Backend VST3, DSP de referencia multi-formato + `format_parity.sh`, VST2 de referencia,
+  LV2 (lilv), GUI LV2 opcional, yabridge como bonus.
+- [ ] **m11 fase 2 (secundaria)** — null-test A/B, espectrograma 2D, CPU, panel de params
+  nativo, curva de gain reduction, exportar CSV (ver `ideas-futuras.md`).
 
 Wine/Plugin Doctor original: **aparcado** (para Windows, el Debian con
 yabridge). El exe original no arranca en wine y ni así mediría plugins Linux.

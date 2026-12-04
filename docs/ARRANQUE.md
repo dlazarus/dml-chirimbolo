@@ -1,33 +1,57 @@
 # Chirimbolo — ARRANQUE (cómo retomar y comprobar)
 
+## 🔴 Empieza aquí (02-dic-2026, v0.2.0)
+
+**Prioridad 1: m9 FORMATOS** (VST3 headless → VST3 GUI → `refdsp` multi-formato +
+`format_parity.sh` → VST2 de referencia → LV2). El plan con criterios de aceptación está en
+`docs/PLAN.md` → «Plan vigente — m9 formatos». Antes de tocar nada, comprobar que lo ya hecho
+sigue en verde:
+
+```bash
+cd ~/mygits/dml-chirimbolo && ./build.sh            # -> build/{chirimbolo, chirimbolo-cli}
+./build/dyncrit-test                                # -> "TODO OK" (17 checks)
+./tests/refcomp/build.sh                            # -> patron con tau conocida
+CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
+   # -> ataque~21 ms · release~103 ms (knobs 20/100, criterio tau por defecto)
+```
+
+Regresión rápida de los 5 modos × 2 plugins (deben dar `RESULTADO: OK` los 10):
+
+```bash
+for m in eq sweep thd transfer dyn; do for p in tests/refcomp/build/refcomp.clap ~/mygits/dml-1073/build/dml1073.clap; do
+  printf "%-9s %-14s " "$m" "$(basename $p)"
+  CHIRIMBOLO_MEASURE=$m timeout 120 ./build/chirimbolo-cli "$p" 2>&1 | grep -c "RESULTADO: OK"; done; done
+```
+
 ## Compilar
 
 ```bash
-cd ~/Apolo/Chirimbolo && ./build.sh
+cd ~/mygits/dml-chirimbolo && ./build.sh
 ```
 
-Genera `build/chirimbolo` (verificación del host) y, cuando exista la UI
-(m3+), `chirimbolo`.
+Genera `build/chirimbolo-cli` (verificación del host, headless) y `build/chirimbolo` (GUI).
+`build.sh` clona las cabeceras CLAP en `third_party/clap-include` si faltan.
 
 ## Verificación CLI (hito m2, siempre debe pasar)
 
 ```bash
-./build/chirimbolo ~/Apolo/plugin/neve1073-clap/build/neve1073.clap
+./build/chirimbolo-cli ~/mygits/dml-1073/build/dml1073.clap
 ```
 
-Espera: `Apolo 1073`, 1 in/1 out, `gui x11: sí`, 9 parámetros (tabla con
-Input Gain -20..60 etc.), sanity `+2.9 dB`, `salida finita: sí`, `RESULTADO: OK`.
+Espera: tabla de parámetros, 1 in/1 out, `gui x11: sí`, sanity de nivel, `salida finita: sí`,
+`RESULTADO: OK`. (El viejo `~/Apolo/plugin/neve1073-clap` quedó obsoleto tras publicar los
+repos `dml-*`.)
 
 ## Medidas headless (motor, sin GUI)
 
 ```bash
-CHIRIMBOLO_MEASURE=thd ./build/chirimbolo <plugin> --param 0=40   # THD/THD+N
-CHIRIMBOLO_MEASURE=dyn CHIRIMBOLO_PRE_DB=-60 ./build/chirimbolo <plugin>  # 3 tramos
+CHIRIMBOLO_MEASURE=thd ./build/chirimbolo-cli <plugin> --param 0=40   # THD/THD+N
+CHIRIMBOLO_MEASURE=dyn CHIRIMBOLO_PRE_DB=-60 ./build/chirimbolo-cli <plugin>  # 3 tramos
    # def.: silencio 1s + debil(-20) 1s + fuerte(0) 1s + debil(-20) 4s
    # vars: CHIRIMBOLO_SIL_S=<s> (0=off silencio), CHIRIMBOLO_NO_PRE (apaga debil-1)
    #       CHIRIMBOLO_DYN_CRIT=tau|band10  (def. tau = 63,2 % del camino; band10 = +-10 %
    #       del valor final). CHIRIMBOLO_DEBUG=1 imprime vPre/vStrong/vWeak del estimador
-CHIRIMBOLO_MEASURE=transfer ./build/chirimbolo <plugin>   # curva entrada vs salida
+CHIRIMBOLO_MEASURE=transfer ./build/chirimbolo-cli <plugin>   # curva entrada vs salida
    # vars: CHIRIMBOLO_TR_F=1000 TR_FROM=-60 TR_TO=0 TR_STEP=6 TR_MS=200 (def. headless)
    # imprime tabla in_dB | out_subiendo | out_bajando | ganancia
 # bateria del estimador ataque/release (SIN plugin, sin modelo, sin GPU):
@@ -38,8 +62,8 @@ CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
    # def. tauA=20 tauR=100 -> ataque~21 ms · release~103 ms
    # --param 2=<tauA ms>  --param 3=<tauR ms>  --param 1=1 (ratio 1:1 -> n/d)
    # --param 4=1 (suavizado en dB) -> lee 16/130: el dominio del polo cambia la lectura
-CHIRIMBOLO_MEASURE=eq  CHIRIMBOLO_HF=16 ./build/chirimbolo <plugin>       # impulso
-CHIRIMBOLO_MEASURE=sweep CHIRIMBOLO_SWEEP_STEPS=160 ./build/chirimbolo <plugin>  # barrido
+CHIRIMBOLO_MEASURE=eq  CHIRIMBOLO_HF=16 ./build/chirimbolo-cli <plugin>       # impulso
+CHIRIMBOLO_MEASURE=sweep CHIRIMBOLO_SWEEP_STEPS=160 ./build/chirimbolo-cli <plugin>  # barrido
 CHIRIMBOLO_MS=1 …                                                       # forzar M/S
 CHIRIMBOLO_IMP_DB=-20 …                                                 # nivel de prueba (impulso y barrido)
 ```
@@ -47,45 +71,50 @@ CHIRIMBOLO_IMP_DB=-20 …                                                 # nive
 **Paridad impulso vs barrido** (comprobación de que el barrido mola bien):
 
 ```bash
-env CHIRIMBOLO_MEASURE=eq     CHIRIMBOLO_IMP_DB=-20 ./build/chirimbolo <clap>
-env CHIRIMBOLO_MEASURE=sweep  CHIRIMBOLO_IMP_DB=-20 CHIRIMBOLO_SWEEP_STEPS=160 ./build/chirimbolo <clap>
+env CHIRIMBOLO_MEASURE=eq     CHIRIMBOLO_IMP_DB=-20 ./build/chirimbolo-cli <clap>
+env CHIRIMBOLO_MEASURE=sweep  CHIRIMBOLO_IMP_DB=-20 CHIRIMBOLO_SWEEP_STEPS=160 ./build/chirimbolo-cli <clap>
 ```
 
-Espera (neve1073, sin EC): las dos planas en **+3,45 dB** y las mismas fases
-(+4,4° a 50 Hz, +2,2° a 100 Hz, +0,2° a 1 kHz). A 0 dB difieren (~1,5 dB) porque
-el 1073 satura: el impulso transitorio se comprime menos que la senoidal
-estacionaria — es real, no un error de medida.
+Espera (dml1073 a −20 dB, sin EQ; verificado 02-dic): las dos planas — impulso
+**+0,22 dB**, barrido **+0,11 dB** (la diferencia de ~0,1 dB entre los dos métodos
+es normal: el barrido coherente mide por bin exacto) — y **las mismas fases**: +4,4° a
+50 Hz, +2,2° a 100 Hz, +0,2° a 1 kHz, +0,0° a 10 kHz. A 0 dB sí difieren porque el 1073
+satura: el impulso transitorio se comprime menos que la senoidal estacionaria — es real,
+no un error de medida.
 
-## Arranque fase 2 (m9: multi-formato)
+## Arranque fase 2 (m9: multi-formato) — ver PLAN «Plan vigente»
 
-Estado (sesión 8): **`PluginBackend` ya existe** (`src/host/plugin_backend.h` +
+Estado (02-dic): **`PluginBackend` ya existe** (`src/host/plugin_backend.h` +
 `makeBackend()` en `backend_factory.cpp`); `ClapPlugin` deriva de ella y **VST2 está
-implementado** (`src/host/vst2_abi.h`, `src/host/vst2_plugin.{h,cpp}`). El motor de
-medición (`src/dsp/measurement.cpp`) no toca formatos → no cambia nada al añadir backends.
+implementado** (`src/host/vst2_abi.h`, `src/host/vst2_plugin.{h,cpp}`), pero **sin ningún
+sujeto de pruebas**. El motor de medición (`src/dsp/measurement.cpp`) no toca formatos → no
+cambia nada al añadir backends.
 
 ```bash
-./build/chirimbolo plugin.clap          # → «host CLAP»
-./build/chirimbolo algo.vst.so          # → «host VST2» (elegido por extensión)
-CHIRIMBOLO_DEBUG=1 ./build/chirimbolo x.vst.so    # traza [vst2] master … (queries del host)
+./build/chirimbolo-cli plugin.clap       # → host CLAP
+./build/chirimbolo-cli algo.vst.so       # → host VST2 (elegido por extensión)
+CHIRIMBOLO_DEBUG=1 ./build/chirimbolo-cli x.vst.so   # traza [vst2] master … (queries del host)
 ```
 
-1. Compilar y pasar la verificación CLI de arriba (CLAP no debe romperse).
-2. **Siguiente: backend VST3.** vst3sdk de Steinberg en `third_party/vst3sdk` (GPL3;
-   compatible con la licencia GPL3 del proyecto). `dlopen` del `.vst3/Contents/x86_64-linux`
-   (el `.vst3` es un DIR), `ExportPlugin(LinuxGetPluginFactory)`, `IComponent`/`IProcessor`,
-   params normalizados 0..1, `IComponentTable` para el catálogo, GUI:
-   `createView(kPlatformTypeX11EmbedWindowID)` + `attached(IPlatformUI*, const void *hwnd)`
-   pasando el XID de nuestro contenedor. Probar headless con `~/.vst3/Chorus Pedal.vst3`
-   (GUI rota: sólo DSP) y **con GUI** con `~/Apolo/winvst-linux/work/bin/bx_console-clone.vst3`
-   → mismo DSP que el CLAP ya medido = validación cruzada real.
-3. **VST2 está hecho pero sin banco de pruebas**: los `.vst.so` de REAPER son los Rea* de
-   Cockos y **no son hospedables fuera de REAPER** en Linux (piden al host DB2SLIDER/
-   SLIDER2DB y luego SWELL+LICE+WDL enteros; evidencia en HANDOFF «Estado sesión 8»).
-   Opciones para probar la ruta VST2: (a) escribir un plugin VST2 de referencia en `tests/`
-   (AEffect + params + GUI X11 que se reparentea al XID), o (b) conseguir un VST2 Linux de
-   terceros (Airwindows, DPF, Carla build).
-4. LV2 opcional: `lilv` ya instalado en el sistema (`bx_console-clone.lv2` sirve de prueba).
-5. Extras pendientes: null-test A/B, espectrograma 2D (aliasing), medida de CPU del process().
+**Hechos verificados el 02-dic** (no fiarse de la memoria ni de notas viejas):
+- Los `.vst3` de este equipo son ELF x86_64 y exportan **`GetPluginFactory`** (comprobado con
+  `nm -D` sobre `TDR Nova.so` y `bx-console-clone.so`). **No** hay `bundleEntry` en Linux (eso
+  es macOS) ni `ExportPlugin`/`IComponentTable` (eso era la nota vieja, **incorrecta**).
+- El `.vst3` es un **directorio**: `~/.vst3/<Nombre>.vst3/Contents/x86_64-linux/<Nombre>.so`
+  (aceptar también el layout viejo `<Nombre>.vst3/x86_64/<Nombre>.so` y `.so` suelto).
+- Sujetos VST3 reales: `~/.vst3/{TDR Nova, Bertom_EQCurveAnalyzer2, HYDRATE, PEEK, Signalizer,
+  Chorus Pedal}.vst3`. Validación cruzada de oro: `~/Apolo/winvst-linux/work/bin/
+  bx-console-clone.{clap,vst3,lv2}` y `d_smoke.{clap,vst3,lv2}` — mismo DSP en 3 formatos.
+- LV2: sistema con **lv2 1.18.10 + lilv 0.28.0** (cabeceras y `pkg-config lilv-0` OK). Pero
+  los clones `bx-console-clone.lv2` / `d_smoke.lv2` **no traen `manifest.ttl`** → lilv no los
+  ve; sus `.so` exportan `lv2_descriptor` y `lv2_generate_ttl` (hay que escribir el manifest
+  propio o cargar por `dlopen` directo). **No hay ningún plugin LV2 real instalado**.
+- **No hay ningún VST2** en el sistema (de terceros) y no hay `vst3sdk` local.
+- yabridge 5.x (README) expone VST2/VST3/CLAP de Windows como **VST3/LV2/CLAP nativos**: por
+  ahí entrarían los `.dll` de Windows sin tocar Wine desde la app (bonus fm8; ojo: nuestro
+  motor va más rápido que real y yabridge asume ritmo realtime → thottle propio).
+5. Extras pendientes (m11, secundaria): null-test A/B, espectrograma 2D (aliasing), CPU del
+   process(), curva de gain reduction, exportar CSV — ver `ideas-futuras.md`.
 
 ## Capturar una medición
 
@@ -94,7 +123,7 @@ CHIRIMBOLO_DEBUG=1 ./build/chirimbolo x.vst.so    # traza [vst2] master … (que
 Con parámetros (prueba de eventos host→plugin y re-activación):
 
 ```bash
-./build/chirimbolo ~/Apolo/plugin/neve1073-clap/build/neve1073.clap \
+./build/chirimbolo ~/mygits/dml-1073/build/dml1073.clap \
     --param 0=40 --param 6=4 --sr 96000
 ```
 
@@ -145,8 +174,9 @@ override-redirect): navegar con flechas+Enter.
 
 ## Notas
 
-- El plugin de prueba vive en el árbol de neve1073-clap; si se recompila ahí,
-  usar siempre su `build/neve1073.clap`.
+- El plugin de prueba es `~/mygits/dml-1073/build/dml1073.clap` (repo aparte);
+  el viejo árbol `~/Apolo/plugin/neve1073-clap` quedó obsoleto. Si se mueve la carpeta
+  de este repo: `rm -rf build` (CMake cachea rutas absolutas).
 - Cambiar sample rate = re-activate del plugin (CLAP 1.2). No existe
   set_sample_rate.
 - Grim NO vale para capturas en GNOME; usar el portal (fluxo `apolo-*` del
