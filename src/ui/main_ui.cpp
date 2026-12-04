@@ -1079,9 +1079,12 @@ static void openPluginDialog(GtkButton *, gpointer) {
       "Cargar plugin a medir", GTK_WINDOW(S.win), GTK_FILE_CHOOSER_ACTION_OPEN,
       "_Cancelar", GTK_RESPONSE_CANCEL, "_Cargar", GTK_RESPONSE_ACCEPT, nullptr);
   gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
-  // UN .vst3 es una CARPETA (Contents/x86_64-linux/....so), no un archivo: sin esto el
-  // chooser no deja seleccionar el bundle. El backend resuelve el .so de dentro solo.
-  gtk_file_chooser_set_select_folder(GTK_FILE_CHOOSER(dlg), TRUE);
+  // OJO: en GTK3 NO existe 'set_select_folder(s)': elegir una CARPETA solo se puede con
+  // ACTION_SELECT_FOLDER (y entonces no dejaría elegir archivos). Un bundle .vst3 es una
+  // carpeta, así que aquí se carga navegando DENTRO del bundle y eligiendo el .so de
+  // Contents/x86_64-linux/ — el factory detecta la ruta '.vst3/' y manda al backend VST3
+  // (ver backend_factory.cpp). La carpeta .vst3 entera se pasa por CLI o arrastrando.
+  // Chooser con dos modos (archivos / carpeta VST3) queda para fm2.
 
   struct { const char *name, *pat; } flt[] = {
     {"CLAP (*.clap)", "*.clap"}, {"VST3 (*.vst3)", "*.vst3"},
