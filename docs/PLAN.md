@@ -42,7 +42,60 @@ Objetivo: que **cualquier formato** entre por `PluginBackend` y dé **los mismos
 que el CLAP. La interfaz ya está hecha (`src/host/plugin_backend.h`) y el motor de medición
 solo la ve a ella: **no hay que tocar DSP nuevo**, solo backends.
 
-### fm0 — Cabeceras y decisiones (medio día)
+### fm0 — Cabeceras y decisiones (medio día) — ✅ HECHO 02-dic
+
+**Qué se hizo y qué se aprendió (sonda `tests/vst3_smoke.cpp`, target `vst3-smoke`):**
+
+- `build.sh` vendoriza **solo cabeceras** del SDK (tag fijado `v3.7.14_build_55`) en
+  `third_party/vst3-include`: **85 cabeceras, 904 KB**, sin compilar el SDK. Verificado con
+  `rm -rf build third_party/vst3-include && ./build.sh` → los 4 targets salen.
+- **vst3sdk es un superproyecto con SUBMODULOS** (`base`, `pluginterfaces`, `public.sdk`,
+  `vstgui4`): un `git clone` normal **no baja ni un .h**. Hay que
+  `--recurse-submodules` + sparse-checkout (así está en build.sh).
+- Para ENLACAR hacen falta 4 .cpp diminutos (definen los FUID/iids) + `funknown.cpp`
+  (FUID/FUnknownPrivate): `pluginterfaces/base/{funknown,coreiids}.cpp`,
+  `base/source/baseiids.cpp`, `public.sdk/source/common/commoniids.cpp`,
+  `public.sdk/source/vst/vstinitiids.cpp`. Sin eso, link roto.
+- **Licencia (leída en LICENSE.txt):** «licensed under the terms of the Steinberg VST3
+  License, **or alternatively** under the terms of the General Public License (GPL)
+  Version 3», a elegir por proyecto. Somos `GPL-3.0-or-later` → vamos por GPL3, compatible.
+- **La sonda recorre el ciclo de vida real** (secuencia copiada del host de referencia del
+  SDK: `public.sdk/source/vst/hosting/plugprovider.cpp::setupPlugin` y
+  `samples/vst-hosting/editorhost`): `GetPluginFactory` → `createInstance(IComponent)` →
+  `IPluginBase::initialize(IHostApplication)` → controller → buses → `setupProcessing` →
+  `process()` de un bloque de silencio → `getLatencySamples/getTailSamples`.
+- **Resultado en los 6 VST3 reales del sistema: ciclo completo OK** (componente, controller,
+  buses, `process(256 silencios)` OK). Ej.: TDR Nova → 2 buses de entrada (estéreo +
+  sidechain), latencia 184 muestras, tail 184.
+
+**Cosas que escribí de memoria y RESULTAN FALSAS (verificado contra cabeceras 3.7.14):**
+
+| Suposición | Real (3.7.14) |
+|---|---|
+| `setupProcess()` / `startProcess()` / `stopProcess()` | `setupProcessing(ProcessSetup&)` + `setProcessing(bool)`; start/stop **no existen** |
+| `canProcessSampleSize(256)` | recibe el **tamaño simbólico** (`kSample32`), no el tamaño de bloque — con 256 da `false` |
+| `ProcessSetup::maxSamples` | `maxSamplesPerBlock` |
+| `ParameterInfo::unitImage` | `units` (y `shortTitle`) |
+| `MediaTypes::kAudio`, `BusTypes::kInput` | enumeradores **llanos**: `kAudio`, `kInput`, `kOutput`, `kMain` |
+| `kSpeakerArrLR` | `SpeakerArr::kStereo` / `SpeakerArr::kMono` (namespace `SpeakerArr`) |
+| categorías `"Component"` / `"Controller"` | `kVstAudioEffectClass` = **"Audio Module Class"**, `kVstComponentControllerClass` = **"Component Controller Class"** |
+| controller creado con `IComponent` | el SDK lo crea con **`IEditController`** (`plugprovider.cpp`); con `IComponent` falla |
+| `IHostApplication::getVersion` | en este SDK es `getName` + **`createInstance`** (no getVersion) |
+| `ProcessData::inputs = float**` | `AudioBusBuffers*` (un bus estéreo = 1 bus con `numChannels=2`) |
+
+**Hallazgo que manda el fm1:** el controller devuelve **`params: 0`** en los 6 plugins hasta
+que el host hace el **apretón de manos componente↔controller** (poner `IComponentHandler` con
+`controller->setComponentHandler()`, `component->setQueryInterface(controller)` /
+`controller->setQueryInterface(component)` y conectar `IDataExchange`). Referencias del SDK
+para hacerlo: `public.sdk/source/vst/hosting/{connectionproxy,hostdataexchangehandler,hostclasses,parameterchanges,processdata}.cpp`.
+**Eso es lo primero de fm1**, y explica también por qué `--param` no verá nada sin él.
+
+**Ojo con los gemelos de winvst-linux:** `bx-console-clone.vst3` y `d_smoke.vst3` **petan
+(SIGSEGV) en `getFactoryInfo`** cargados con estas cabeceras (construidos con SDK 3.7).
+La validación cruzada CLAP↔VST3 por tanto **no puede usarlos tal cual**: hay que reconstruirlos
+o, mejor, hacer `refcomp.vst3` propio en **fm4**. Anotado en la tabla de abajo.
+
+### fm0 · pasos originales (histórico)
 - Vendorizar **solo cabeceras** VST3 en `third_party/vst3-include` (como `clap-include`:
   `build.sh` las clona si faltan, versión fijada en el doc). Ruta recomendada: **host escrito
   a mano estilo `vst2_abi.h`**, sin compilar el SDK (build sigue siendo de segundos).
@@ -55,6 +108,16 @@ solo la ve a ella: **no hay que tocar DSP nuevo**, solo backends.
   las cabeceras.
 
 ### fm1 — VST3 headless (audio + params) — 2-3 sesiones
+
+> **Punto de partida exacto (02-dic):** fm0 está hecho y la sonda `tests/vst3_smoke.cpp`
+> ya recorre TODO el ciclo de vida contra los 6 plugins reales. Lo único que falta para
+> ver parámetros es el **apretón de manos componente↔controller** (`setComponentHandler` +
+> `setQueryInterface` cruzado + `IDataExchange`), porque **los controllers devuelven 0
+> params sin él** (medido: `params del controller: 0` en los 6). Copiar de
+> `public.sdk/source/vst/hosting/connectionproxy.cpp` y `hostdataexchangehandler.cpp`.
+> Andamios ya escritos: `HostApp` (IHostApplication a mano) y la resolución del bundle.
+> Usar `setupProcessing`/`setProcessing` y `canProcessSampleSize(kSample32)` (no lo que
+> dicta la memoria: ver la tabla de arriba).
 Ruta de carga verificada con `nm -D` sobre plugins reales: los `.so` exportan
 `GetPluginFactory` (nada de `bundleEntry`, eso es macOS), y en este sistema los bundles
 usan **`<Nombre>.vst3/Contents/x86_64-linux/<Nombre>.so`** (no el viejo `x86_64/`; aceptar
@@ -132,8 +195,8 @@ ejecte `dyncrit-test` + `format_parity`.
 | `~/.vst3/TDR Nova.vst3` | VST3 (ELF x86_64, `GetPluginFactory` ✓) | **sujeto principal**: EQ dinámico/multibanda → Transfers y Dinámica |
 | `~/.vst3/Bertom_EQCurveAnalyzer2.vst3` | VST3 | análisis/espectro, GUI pesada (estrés de fm3) |
 | `~/.vst3/{HYDRATE,PEEK,Signalizer,Chorus Pedal}.vst3` | VST3 | variedad de factories/GUI; Chorus Pedal = la «prueba fallida» a diagnosticar |
-| `~/Apolo/winvst-linux/work/bin/bx-console-clone.{clap,vst3,lv2}` | 3 formatos, **mismo DSP** | **validación cruzada de oro**: la curva del VST3 debe dar lo que ya da el CLAP |
-| `~/Apolo/winvst-linux/work/bin/d_smoke.{clap,vst3,lv2}` | 3 formatos, pequeño (60-88 KB) | banco de humo rápido |
+| `~/Apolo/winvst-linux/work/bin/bx-console-clone.{clap,vst3,lv2}` | 3 formatos, **mismo DSP** | validación cruzada CLAP↔VST3 **BLOQUEADA**: la sonda cae en `getFactoryInfo` (SIGSEGV, 02-dic) → reconstruir o sustituir por `refcomp.vst3` (fm4) |
+| `~/Apolo/winvst-linux/work/bin/d_smoke.{clap,vst3,lv2}` | 3 formatos, pequeño (60-88 KB) | igual: **SIGSEGV** en `getFactoryInfo` con cabeceras 3.7.14 |
 | `~/mygits/dml-1073/build/dml1073.clap` | CLAP | regresión CLAP (no debe romperse al añadir backends) |
 | `tests/refcomp/build/refcomp.clap` | CLAP | patrón con τ conocida (base de fm4) |
 | `/usr/lib/lv2/*` | solo **especificación** LV2 (cabeceras/bundles de spec) | no hay plugins LV2 reales instalados → hay que fabricarlos (fm4) |

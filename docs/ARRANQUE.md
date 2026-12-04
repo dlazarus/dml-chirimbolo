@@ -2,10 +2,12 @@
 
 ## 🔴 Empieza aquí (02-dic-2026, v0.2.0)
 
-**Prioridad 1: m9 FORMATOS** (VST3 headless → VST3 GUI → `refdsp` multi-formato +
-`format_parity.sh` → VST2 de referencia → LV2). El plan con criterios de aceptación está en
-`docs/PLAN.md` → «Plan vigente — m9 formatos». Antes de tocar nada, comprobar que lo ya hecho
-sigue en verde:
+**Prioridad 1: m9 FORMATOS.** **fm0 ya está hecho (02-dic)**: cabeceras VST3 vendorizadas +
+sonda `vst3-smoke` que recorre el ciclo de vida contra plugins reales. **Se empieza por fm1**
+(el apretón de manos componente↔controller: sin él los controllers devuelven 0 params).
+Después: VST3 GUI → `refdsp` multi-formato + `format_parity.sh` → VST2 de referencia → LV2.
+Plan con criterios de aceptación: `docs/PLAN.md` → «Plan vigente — m9 formatos».
+Antes de tocar nada, comprobar que lo ya hecho sigue en verde:
 
 ```bash
 cd ~/mygits/dml-chirimbolo && ./build.sh            # -> build/{chirimbolo, chirimbolo-cli}
@@ -13,7 +15,14 @@ cd ~/mygits/dml-chirimbolo && ./build.sh            # -> build/{chirimbolo, chir
 ./tests/refcomp/build.sh                            # -> patron con tau conocida
 CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
    # -> ataque~21 ms · release~103 ms (knobs 20/100, criterio tau por defecto)
+./build/vst3-smoke                                  # -> "RESULTADO: OK" (cabeceras VST3 OK)
+./build/vst3-smoke ~/.vst3/"TDR Nova.vst3"          # sonda del ciclo de vida VST3
 ```
+
+La sonda VST3 (`tests/vst3_smoke.cpp`) baja las cabeceras del SDK con `./build.sh` (tag
+`v3.7.14_build_55`, 904 KB, **solo headers** — el SDK es superproyecto con submodulos, por eso
+el clone usa `--recurse-submodules`). Imprime el `tresult` de cada paso, así que un fallo dice
+dónde duele. Ver `docs/PLAN.md` (fm0) para la lista de trampas del ABI ya cazadas.
 
 Regresión rápida de los 5 modos × 2 plugins (deben dar `RESULTADO: OK` los 10):
 

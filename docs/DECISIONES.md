@@ -45,6 +45,26 @@
   convención en Apolo/.pi-agent/AGENTS.md (patrón copiado de rogue-re).
 - **CLAP headers**: third_party/clap-include (1.2.9) — build.sh clona si falta
   (mismo método que neve1073-clap/build.sh).
+- **VST3 (fm0, 02-dic): SOLO cabeceras del SDK, host escrito por nosotros** —
+  `third_party/vst3-include` (tag fijado `v3.7.14_build_55`, 85 headers, 904 KB, lo baja
+  `build.sh`). **No** se compila el SDK (`add_subdirectory` descartado): el binario sigue
+  compilando en segundos y solo se enlazan los 4 `.cpp` de iids + `funknown.cpp` (las
+  definiciones de FUID/FUnknownPrivate, imprescindibles para el link).
+  Por qué no `vst3_abi.h` escrito a mano (como el VST2): las vtables las definiría yo de
+  memoria, y así las define Steinberg — la sonda `vst3-smoke` lo demuestra cargando plugins
+  reales. Plan B si la GUI/`IDataExchange` se atascan: SDK completo con `add_subdirectory`.
+  **Licencia** (leída en `LICENSE.txt` del SDK): «licensed under the terms of the Steinberg
+  VST3 License, **or alternatively** under the terms of the General Public License (GPL)
+  Version 3», a elegir por proyecto; este repo es `GPL-3.0-or-later` → se usa la vía GPL3,
+  compatible sin más.
+- **LV2 (fm6): enlazar `lilv`** (ya instalado: `lilv 0.28.0`, `lv2 1.18.10`, serd/sord;
+  `pkg-config --cflags --libs lilv-0` funciona → **cero instalaciones nuevas**, cumple la
+  regla de no instalar sin permiso). lilv se come el `manifest.ttl`, los URID y las options,
+  que escrito a mano son 2-3 sesiones extra. **Peros verificados (02-dic)**: los bundles
+  `bx-console-clone.lv2`/`d_smoke.lv2` **no traen manifest** → lilv no los ve (habrá que
+  escribir el manifest del bundle de referencia, o una ruta directa `dlopen` +
+  `lv2_descriptor(0)`); y **no hay ningún plugin LV2 real instalado**, así que el sujeto de
+  pruebas lo fabricamos nosotros (fm4).
 - **Binarios en la release — AppImage APARCADO (01-dic, decisión del usuario)**:
   v0.1.0 se publica solo con código fuente (tar.gz/zip que genera GitHub) +
   instrucciones de compilación en el README. La idea de adjuntar un **.AppImage**

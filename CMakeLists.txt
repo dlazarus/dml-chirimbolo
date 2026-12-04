@@ -36,6 +36,26 @@ target_link_libraries(chirimbolo-cli PRIVATE chirimbolo_core ${FFTW3_LIBRARIES})
 add_executable(dyncrit-test tests/dyncrit_test.cpp src/dsp/dyncrit.cpp)
 target_include_directories(dyncrit-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+# --- sonda VST3 (m9/fm0-fm1) ----------------------------------------------
+# Usa las CABECERAS del SDK de Steinberg vendorizadas en third_party/vst3-include
+# (build.sh las baja). No se compila el SDK: solo los 4 .cpp minimos que definen
+# los FUID/iids + funknown.cpp (las definiciones de FUID/FUnknownPrivate).
+set(VST3INC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vst3-include)
+if(EXISTS ${VST3INC}/pluginterfaces/base/funknown.h)
+  add_executable(vst3-smoke
+    tests/vst3_smoke.cpp
+    ${VST3INC}/pluginterfaces/base/funknown.cpp
+    ${VST3INC}/pluginterfaces/base/coreiids.cpp
+    ${VST3INC}/base/source/baseiids.cpp
+    ${VST3INC}/public.sdk/source/common/commoniids.cpp
+    ${VST3INC}/public.sdk/source/vst/vstinitiids.cpp
+  )
+  target_include_directories(vst3-smoke PRIVATE ${VST3INC})
+  target_link_libraries(vst3-smoke PRIVATE dl)
+else()
+  message(STATUS "Sin third_party/vst3-include: se omite el target vst3-smoke (./build.sh lo descarga)")
+endif()
+
 if(PkgConfig_FOUND)
   pkg_check_modules(GTK3 gtk+-3.0)
   if(GTK3_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/main_ui.cpp)

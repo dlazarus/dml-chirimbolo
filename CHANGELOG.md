@@ -4,6 +4,31 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
+### Formatos (m9 en curso — fm0 cerrado, fm1 por empezar)
+- **Cabeceras VST3 vendorizadas**: `build.sh` baja **solo los headers** del SDK de Steinberg
+  (tag fijado `v3.7.14_build_55`; 85 headers, 904 KB) a `third_party/vst3-include`, más los
+  4 `.cpp` mínimos que definen los iids/FUID. No se compila el SDK: el build sigue
+  costando segundos. Decisión y licencia (VST3 License **o** GPL v3 → vamos por GPL3) en
+  `docs/DECISIONES.md`.
+- Nueva **sonda `./build/vst3-smoke`** (`tests/vst3_smoke.cpp`): sin argumentos comprueba que
+  las cabeceras compilan y enlazan; con la ruta de un `.vst3` recorre el ciclo de vida real
+  (`GetPluginFactory` → componente → `initialize(IHostApplication)` → controller → buses →
+  `setupProcessing` → `process()` → latencia/tail) imprimiendo el `tresult` de cada paso.
+- **Verificado contra 6 VST3 reales del sistema** (TDR Nova, Bertom EQCurveAnalyzer2,
+  HYDRATE, PEEK, Signalizer, Chorus Pedal): ciclo completo **OK**, buses correctos (TDR Nova:
+  estéreo + sidechain, latencia 184 muestras). Los gemelos `bx-console-clone.vst3` /
+  `d_smoke.vst3` de winvst-linux **petan en `getFactoryInfo`** → no sirven de validación
+  cruzada tal cual (hay que reconstruirlos o hacer `refcomp.vst3` en fm4).
+- **Hallazgo que marca fm1**: los controllers devuelven **0 parámetros** hasta que el host
+  hace el apretón de manos componente↔controller (`setComponentHandler` + `setQueryInterface`
+  cruzado + `IDataExchange`). Referencias del SDK anotadas en `docs/PLAN.md` (fm1).
+- `docs/PLAN.md` (fm0) guarda la **tabla de trampas del ABI** cazadas al cotejar con las
+  cabeceras: `setupProcessing`/`setProcessing` (no `startProcess`), `canProcessSampleSize`
+  recibe el **tamaño simbólico**, `ProcessSetup::maxSamplesPerBlock`, `ParameterInfo::units`,
+  enumeradores llanos `kAudio/kInput/kOutput/kMain`, `SpeakerArr::kStereo`, categorías
+  `"Audio Module Class"`/`"Component Controller Class"`, y el controller se instancia con
+  **`IEditController`** (no `IComponent`).
+
 ### Docs
 - **m9 FORMATOS declarado PRIORIDAD 1** (abierto 02-dic): `docs/PLAN.md` gana una sección
   «Plan vigente — m9 formatos» con los sub-hitos **fm0…fm8**, criterios de aceptación por paso
