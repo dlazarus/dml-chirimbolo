@@ -4,7 +4,24 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
-### Formatos (m9 en curso — fm0, fm1 y fm2 cerrados; siguiente fm3)
+### Formatos (m9 en curso — fm0…fm3 cerrados; siguiente fm4)
+- **fm3 HECHO — la GUI de un plugin VST3 dentro del Chirimbolo** (verificado en pantalla 05-dic):
+  la vista la crea el **controller** (`createView(Vst::ViewType::kEditor)`), se declara X11
+  (`isPlatformTypeSupported("X11EmbedWindowID")`), recibe nuestro `IPlugFrame` (`setFrame`) y se
+  incrusta con `attached(xid, "X11EmbedWindowID")` sobre el mismo XID de GTK que ya usábamos para
+  CLAP/VST2. `removed()` + `release()` en `guiDestroy()`, llamado **antes** de `unload()`.
+  Capturado: **TDR Nova 830×598** y **EQ Curve Analyzer 2 688×344** dentro de la ventana, y
+  **arrastrar el knob GAIN de TDR (0,0 → 2,3 dB) mueve la curva medida en vivo**. Expulsar con la
+  GUI VST3 incrustada no tumba la aplicación.
+  - Los 6 VST3 del sistema ofrecen vista X11 con tamaño: TDR 830×598, Bertom 688×344,
+    Signalizer 1114×573, PEEK 1720×880, HYDRATE 1409×980, Chorus Pedal 320×120.
+  - `resizeView()` (petición de tamaño desde la **hebra del plugin**) no toca GTK: apunta el número
+    y `tickPoll()` reencaja la ventana. La ventana del plugin ya no se puede encoger por debajo del
+    tamaño de la GUI (`GDK_HINT_MIN_SIZE`): el hijo X foráneo no participa del scroll de GTK y se
+    recortaba sin barras. `unloadPlugin()` devuelve el área de incrustación a su tamaño base.
+  - Corregido en `docs/PLAN.md`: en el SDK 3.7 `attached()` **no** lleva factor de escala, no
+    existen `plugViewClosed()`/`garbageReceived()`, `IPlugView` no tiene show/hide, y
+    `IPlugView`/`IPlugFrame` viven en `namespace Steinberg` (no en `Steinberg::Vst`).
 - **fm2 HECHO — el multi-formato llega a la aplicación** (verificado en la GUI el 05-dic):
   - el navegador de archivos tiene **dos modos**: «Cargar» (archivo `.clap` / `.so`) y
     **«Carpeta VST3…»** (elige el bundle `Nombre.vst3` ENTERO, que es una carpeta; arranca en

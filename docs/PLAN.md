@@ -38,12 +38,14 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
-> **Estado (05-dic): fm0, fm1 y fm2 HECHOS** (commits `eb8e454`, `54e7fd0`, + fm2 en esta
-> sesión). **Siguiente = fm3** (GUI VST3 por X11: `IPlugView` desde el controller,
-> `attached(xid)`, sync de knobs en los dos sentidos), y después fm4 (`refdsp` multi-formato +
-> `format_parity.sh`, que es lo que da la paridad de verdad). Comprobaciones de arranque y los
-> hallazgos de crash (TDR Nova + el `dlclose` nuestro): `docs/ARRANQUE.md`. Los 5 modos con CLAP
-> siguen 10/10 (`dml1073` + `refcomp`); TDR Nova da eq/sweep/transfer OK y `thd` es flaky.
+> **Estado (05-dic): fm0, fm1, fm2 y fm3 HECHOS.** **Siguiente = fm4**: DSP de referencia
+> multi-formato (`tests/refdsp/refcomp_dsp.h` header-only envuelto en `.clap`/`.vst3`/`.lv2`/
+> `.vst.so`) + **`tests/format_parity.sh` con `tests/golden.json`**, que pasa a ser la verdad de
+> campo de m9 (mismas lecturas en todos los formatos: τ 21/103 ms ±2, band10 55/177 ±10, GR 7,32
+> dB, EQ plana ±0,2 dB). Después fm5 (cerrar VST2 con un sujeto propio) y fm6/fm7 (LV2 con lilv +
+> manifest propio). Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
+> y el `dlerror` nuestros): `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen 10/10 (`dml1073` +
+> `refcomp`); TDR Nova da eq/sweep/transfer OK y `thd` es flaky; la GUI VST3 ya funciona (fm3).
 
 Objetivo: que **cualquier formato** entre por `PluginBackend` y dé **los mismos números**
 que el CLAP. La interfaz ya está hecha (`src/host/plugin_backend.h`) y el motor de medición
@@ -223,13 +225,42 @@ interno), selector de ficheros GTK capaz de elegir directorios, chip `backendNam
 consola). El `--param` del CLI pasa a ser por **índice**, imprimiendo el mapeo al id real del
 plugin.
 
-### fm3 — VST3 GUI (X11) — 1-2 sesiones
-Vista creada desde el **controller** (`createInstance(FID_IPlugView)`),
-`isFloating/getSize/attached(1.0f, (void*)xid)/removed`, `plugViewClosed/garbageReceived`,
-reutilizando el reparenteo y el `requestedSize` ya resueltos para VST2. Sync de knobs en los
-dos sentidos.
-**Aceptación**: editor de un VST3 real dentro de la ventana, redimensiona, y mover un knob
-cambia la curva medida en vivo.
+### fm3 — VST3 GUI (X11) — **HECHO (05-dic)**
+
+> **Aceptación cumplida, vista en pantalla**: editor de un VST3 real dentro de nuestra ventana
+> (TDR Nova 830×598 y EQ Curve Analyzer 2 688×344, chip `VST3`), y **arrastrar el knob GAIN de
+> TDR Nova (0,0 → 2,3 dB) mueve la curva medida en vivo**. Expulsar con la GUI VST3 incrustada no
+> tumba la app (el `guiDestroy()` despega la vista antes de desactivar/destruir nada).
+>
+> Secuencia real (cotejada con `pluginterfaces/gui/iplugview.h`, **no** de memoria):
+> `controller_->createView(Vst::ViewType::kEditor)` → `isPlatformTypeSupported(
+> kPlatformTypeX11EmbedWindowID)` → `setFrame(HostPlugFrame)` → `getSize(ViewRect&)` →
+> `attached((void*)xid, kPlatformTypeX11EmbedWindowID)` → `removed()` + `release()`.
+>
+> **Lo que estaba mal escrito arriba y es falso en el SDK 3.7**:
+> - `attached()` **no** lleva factor de escala: es `attached(void* parent, FIDString type)`.
+> - No se llama a `createInstance(FID_IPlugView)`: la vista la da **`IEditController::createView(
+>   "editor")`** (`Vst::ViewType::kEditor`), y devuelve el `IPlugView` ya creado (lo poseemos).
+> - **`plugViewClosed()` / `garbageReceived()` no existen en 3.7**: el host simplemente llama a
+>   `removed()`.
+> - `IPlugView` **no tiene show/hide**: la vista se mapea al `attached()`; nuestras `guiShow/guiHide`
+>   solo informan (la UI oculta su ventana GTK, que se lleva la incrustada dentro).
+> - `IPlugView` e `IPlugFrame` viven en `namespace Steinberg`, **no** en `Steinberg::Vst`.
+> - `resizeView` llega **desde la hebra del plugin**: `HostPlugFrame` no toca GTK, solo apunta el
+>   número (`noteViewSize`) y `tickPoll()` reencaja la ventana. Además `GDK_HINT_MIN_SIZE` en la
+>   ventana del plugin: por debajo del tamaño de la GUI el hijo X foráneo se recorta sin scroll.
+>
+> **Sondeo de los 6 VST3 del sistema** (crear la vista sin adjuntar): todos ofrecen vista X11 y
+> reportan tamaño — TDR Nova 830×598, Bertom 688×344, Signalizer 1114×573, PEEK 1720×880,
+> HYDRATE 1409×980, Chorus Pedal 320×120. La sonda cabe en 76 líneas si hace falta como test.
+>
+> **Pendiente de fm3 (no bloquea fm4)**: `Chorus Pedal` (la «prueba fallida» del inventario) aún no
+> se ha diagnosticado con la GUI ya funcional, y `drainPluginEvents()` no se consume en la UI (no
+> hay lista de parámetros que refrescar; los knobs del plugin ya afectan al DSP por su cuenta).
+
+**Lo que pedía fm3**: vista creada desde el **controller**, con `getSize/attached/removed`,
+reutilizando el reparenteo y el `requestedSize` ya resueltos para VST2. **Aceptación**: editor de
+un VST3 real dentro de la ventana, redimensiona, y mover un knob cambia la curva medida en vivo.
 
 ### fm4 — DSP de referencia multi-formato + paridad — 1-2 sesiones
 Extraer el DSP de `tests/refcomp` a `tests/refdsp/refcomp_dsp.h` (header-only) y envolverlo en

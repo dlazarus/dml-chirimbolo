@@ -3,19 +3,23 @@
 ## 🔴 Empieza aquí (05-dic-2026, v0.2.0 + m9 en curso)
 
 **Prioridad 1: m9 FORMATOS.** Ya hechos **fm0** (cabeceras VST3 vendorizadas + sonda), **fm1**
-(backend VST3 headless: TDR Nova con 76 params, buses, latencia y modos) y **fm2** (el
-multi-formato en la app: navegador con dos modos —archivo / **carpeta `.vst3`** —, chip
-`CLAP/VST2/VST3` en el cabecero, errores de carga en rojo en la barra y `--param` por índice con
-la columna «id nativo»). **Se empieza por fm3: GUI VST3 por X11** — la vista se crea desde el
-**controller** (`createInstance` de `IPlugView`), `attached(xid, kPlatformTypeX11EmbedWindowID)`,
-y se reutiliza el reparenteo ya resuelto para CLAP/VST2; hoy `Vst3Plugin::guiSupportsX11()`
-devuelve `false` a propósito (ver `src/host/vst3_plugin.cpp`, comentario de fm3 al final del
-fichero). Aceptación: editor de un VST3 real dentro de la ventana y que mover un knob cambie la
-curva medida en vivo. Sujetos candidatos (los 6 pasan `vst3-smoke`): **Bertom** (GUI pesada) y
-**Chorus Pedal** (la «prueba fallida» a diagnosticar); sync de knobs en los dos sentidos.
-Después fm4 (`refdsp` multi-formato + `format_parity.sh`, que es lo que da la paridad de verdad)
-→ fm5 VST2 → fm6/fm7 LV2. Plan con criterios de aceptación: `docs/PLAN.md` →
-«Plan vigente — m9 formatos» (fm0/fm1/fm2 marcados HECHOS con las trampas del ABI y los crashes).
+(backend VST3 headless), **fm2** (multi-formato en la app: navegador con dos modos —archivo /
+**carpeta `.vst3`** —, chip `CLAP/VST2/VST3`, errores de carga en rojo, `--param` por índice con
+ columna «id nativo») y **fm3 (GUI VST3 por X11 funcionando)**: editor de TDR Nova 830×598 y de
+EQ Curve Analyzer 688×344 incrustados, y mover un knob del plugin mueve la curva medida en vivo.
+
+**Se empieza por fm4 — la paridad de verdad**: extraer el DSP de `tests/refcomp` a
+`tests/refdsp/refcomp_dsp.h` (header-only) y envolverlo en `refcomp.clap` (ya existe) +
+**`refcomp.vst3`** (escribir un `GetPluginFactory` mínimo propio) + **`refcomp.lv2`** (con su
+`manifest.ttl`, si no lilv no lo ve) + **`refcomp.vst.so`** (VST2, fm5). Y el script que pasa a
+ser la **verdad de campo de m9**: `tests/format_parity.sh` + `tests/golden.json`, estilo
+`harness/level_parity.sh` → `PARIDAD OK n/total`, con lecturas esperadas iguales en todos los
+formatos (τ leída 21/103 ms ±2 con knobs 20/100; band10 55/177 ±10; GR 7,32 dB a 0 dBFS; EQ plana
+±0,2 dB). Después fm5 (cerrar VST2) → fm6/fm7 (LV2 con lilv). Criterios de aceptación: `docs/PLAN.md`
+→ «Plan vigente — m9 formatos» (fm0…fm3 marcados HECHOS, con las trampas del ABI y los crashes).
+
+Pendiente suelto de fm3 (no bloquea fm4): **Chorus Pedal** (la «prueba fallida» del inventario) no
+se ha diagnosticado aún con la GUI ya operativa.
 
 **No volver a meter `dlclose()` en los backends** (fm2): ver «Otro crash, ESTE nuestro» abajo.
 
@@ -52,6 +56,18 @@ timeout 60 ./build/chirimbolo ~/.vst3/"TDR Nova.vst3"   # y dentro: marcha → e
 
 Espera: la ventana **sigue viva** tras expulsar con marcha ON, el chip pasa a «sin backend» y al
 recargar vuelve a «VST3». (Reciclar librerías: ~MBs por plugin distinto, a propósito.)
+
+**fm3 — la GUI de un VST3 dentro del Chirimbolo** (verificado 05-dic; no hay test automático, hay
+que mirarlo): 
+
+```bash
+timeout 60 ./build/chirimbolo ~/.vst3/"TDR Nova.vst3"     # o Bertom / Signalizer / PEEK / HYDRATE
+```
+
+Espera: ventana «Chirimbolo · TDR Nova» con la interfaz del plugin dentro (830×598), chip `VST3`,
+barra «TDR Nova [VST3] — GUI incrustada 830x598», y con «marcha» pulsado, **arrastrar el knob GAIN
+del plugin cambia la curva medida en vivo** (medido: 0,0 → 2,3 dB se ve en el gráfico). Los 6 VST3
+del sistema crean vista X11 y dan tamaño (sonda de 76 líneas si hace falta: ver PLAN fm3).
 
 **Hallazgo que hay que recordar (crash del plugin)**: TDR Nova se cae solo (SIGSEGV en su hebra `NovaFFT`,
 sin frames nuestros en la pila) si le llega audio más rápido que real en `dyn` (4/4 sin límite,
