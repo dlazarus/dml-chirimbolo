@@ -20,6 +20,7 @@
 #include <gdk/gdkx.h>
 #include <X11/Xlib.h>
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -70,6 +71,7 @@ struct AppState {
   GtkWidget *lrBtn[2] = {};        // 0 = LR, 1 = M/S (grupo radio)
   GtkWidget *srcBtn[2] = {};       // 0 = impulso, 1 = barrido (grupo radio)
   GtkWidget *statusBar = nullptr;
+  GtkWidget *backendChip = nullptr;   // chip CLAP / VST2 / VST3 / LV2 del backend activo
   GtkWidget *srCombo = nullptr, *fftCombo = nullptr, *qualCombo = nullptr,
             *phaseBtn = nullptr, *runBtn = nullptr, *storeBtn = nullptr,
             *clearBtn = nullptr;
@@ -100,6 +102,32 @@ struct AppState {
 };
 
 static AppState S;
+
+// Estado/CLI visual de la app (definiciones abajo). Delante del sitio de uso para que
+// el código de la GUI embebida (X11) también pueda pintar sus fallos en la barra.
+static void setStatus(const char *msg);
+static void setStatusErr(const char *msg);
+static void setBackendChip(const char *name, bool err = false);
+
+// CSS nuestro: el chip del backend y los errores de carga en rojo. Se aplica una
+// sola vez, al crear la ventana (m9/fm2: antes los fallos solo salían por consola).
+static void applyCss() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  GtkCssProvider *p = gtk_css_provider_new();
+  const char *css =
+    "label.chip      { background-color: #2f6f9f; color: #ffffff; padding: 1px 9px;"
+    "                  border-radius: 9px; font-weight: bold; }"
+    "label.chip-warn { background-color: #b03a2e; color: #ffffff; padding: 1px 9px;"
+    "                  border-radius: 9px; font-weight: bold; }"
+    "label.status-err{ color: #b03a2e; font-weight: bold; }";
+    gtk_css_provider_load_from_data(p, css, -1, nullptr);
+  gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+      GTK_STYLE_PROVIDER(p), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_unref(p);
+}
+
 
 // El gráfico de transferencia es SIEMPRE CUADRADO (relación 1:1 dB/dB visible
 // de verdad, da igual la ventana o el monitor): se inscribe un cuadrado de
@@ -852,18 +880,20 @@ static gboolean fitPluginWindow(gpointer) {
 static void embedPluginGui() {
   if (S.guiEmbedded || !S.loaded || !S.embedArea) return;
   if (!S.be->guiSupportsX11(false)) {
-    gtk_label_set_text(GTK_LABEL(S.statusBar), "El plugin no ofrece GUI x11 embebible");
+    setStatus("El plugin no ofrece GUI x11 embebible");
     return;
   }
   if (!S.be->guiCreate(false)) {
-    gtk_label_set_text(GTK_LABEL(S.statusBar), "gui.create(x11) falló");
+    char e[256]; snprintf(e, sizeof e, "%s: gui.create(x11) falló", S.be->backendName());
+    setStatusErr(e);
     return;
   }
   GdkWindow *gw = gtk_widget_get_window(S.embedArea);
-  if (!gw) { gtk_label_set_text(GTK_LABEL(S.statusBar), "panel sin GdkWindow"); return; }
+  if (!gw) { setStatusErr("panel de incrustación sin GdkWindow"); return; }
   Window xid = gdk_x11_window_get_xid(gw);
   if (!S.be->guiAttachX11((uint64_t)xid)) {
-    gtk_label_set_text(GTK_LABEL(S.statusBar), "set_parent(x11) falló");
+    char e[256]; snprintf(e, sizeof e, "%s: set_parent(x11) falló", S.be->backendName());
+    setStatusErr(e);
     S.be->guiDestroy();
     return;
   }
@@ -881,9 +911,9 @@ static void embedPluginGui() {
     if (ha) gtk_adjustment_set_value(ha, 0);
     if (va) gtk_adjustment_set_value(va, 0);
     char msg[512];
-    snprintf(msg, sizeof msg, "%s (%s) — GUI incrustada %ux%u",
-             S.be->pluginName().c_str(), S.be->pluginId().c_str(), S.guiW, S.guiH);
-    gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
+    snprintf(msg, sizeof msg, "%s [%s] — GUI incrustada %ux%u",
+             S.be->pluginName().c_str(), S.be->backendName(), S.guiW, S.guiH);
+    setStatus(msg);
     if (S.plugWin) {
       char t[256]; snprintf(t, sizeof t, "Chirimbolo · %s", S.be->pluginName().c_str());
       gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
@@ -891,7 +921,8 @@ static void embedPluginGui() {
       g_timeout_add(250, fitPluginWindow, nullptr);  // y uno tras repartir tamaño
     }
   } else {
-    gtk_label_set_text(GTK_LABEL(S.statusBar), "gui.show() falló");
+    char e[256]; snprintf(e, sizeof e, "%s: gui.show() falló", S.be->backendName());
+    setStatusErr(e);
   }
 }
 
@@ -959,8 +990,36 @@ static void syncControlSensitivity();
 static void applyEngineMode();
 static void applyQualFromCombo();
 static void pushThd(); static void pushDyn(); static void pushEq(); static void pushTransfer();
+
+// Chip del backend en el cabecero: dice QUÉ formato se está usando. Vacío = sin plugin;
+// «sin backend» en rojo cuando la ruta no tenía formato reconocido.
+static void setBackendChip(const char *name, bool err) {
+  if (!S.backendChip) return;
+  GtkStyleContext *c = gtk_widget_get_style_context(S.backendChip);
+  gtk_style_context_remove_class(c, "chip");
+  gtk_style_context_remove_class(c, "chip-warn");
+  if (!name || !*name) {
+    gtk_label_set_text(GTK_LABEL(S.backendChip), "");
+    gtk_widget_set_size_request(S.backendChip, 0, -1);
+    return;
+  }
+  gtk_style_context_add_class(c, err ? "chip-warn" : "chip");
+  gtk_label_set_text(GTK_LABEL(S.backendChip), name);
+  gtk_widget_set_size_request(S.backendChip, err ? 150 : 58, -1);  // fijo: no baila el cabecero
+}
+
 static void setStatus(const char *msg) {
-  if (S.statusBar) gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
+  if (!S.statusBar) return;
+  gtk_style_context_remove_class(gtk_widget_get_style_context(S.statusBar), "status-err");
+  gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
+}
+
+// Error de carga: mismo mensaje que setStatus, pero en rojo y repetido por consola.
+static void setStatusErr(const char *msg) {
+  fprintf(stderr, "chirimbolo: %s\n", msg);
+  if (!S.statusBar) return;
+  gtk_style_context_add_class(gtk_widget_get_style_context(S.statusBar), "status-err");
+  gtk_label_set_text(GTK_LABEL(S.statusBar), msg);
 }
 
 static void unloadPlugin() {
@@ -976,6 +1035,7 @@ static void unloadPlugin() {
     gtk_window_set_title(GTK_WINDOW(S.plugWin), t);
   }
   if (S.embedArea) gtk_widget_queue_draw(S.embedArea);
+  setBackendChip(nullptr);
   syncControlSensitivity();
   gtk_widget_queue_draw(S.graph);
 }
@@ -994,14 +1054,17 @@ static bool loadPlugin(const std::string &path) {
   if (!S.be) {
     char msg[600];
     snprintf(msg, sizeof msg, "No hay backend para %s: %s", path.c_str(), err.c_str());
-    setStatus(msg); S.loaded = false; syncControlSensitivity();
+    setStatusErr(msg); setBackendChip("sin backend", true);
+    S.loaded = false; syncControlSensitivity();
     gtk_widget_queue_draw(S.graph);
     return false;
   }
   if (!S.be->load(path, err)) {
     char msg[600];
-    snprintf(msg, sizeof msg, "No se pudo cargar %s: %s", path.c_str(), err.c_str());
-    setStatus(msg);
+    snprintf(msg, sizeof msg, "No se pudo cargar (%s) %s: %s",
+             S.be->backendName(), path.c_str(), err.c_str());
+    setStatusErr(msg);
+    setBackendChip(S.be->backendName(), true);
     S.loaded = false;
     S.eng = nullptr;
     syncControlSensitivity();
@@ -1009,7 +1072,11 @@ static bool loadPlugin(const std::string &path) {
     return false;
   }
   if (!S.be->activateAt(S.sampleRate, 16, 2048)) {
-    setStatus("activate() falló (¿sample rate o formato no soportado?)");
+    char msg[600];
+    snprintf(msg, sizeof msg, "activate() falló en %s (¿muestreo %g Hz o formato no soportado?)",
+             S.be->backendName(), S.sampleRate);
+    setStatusErr(msg);
+    setBackendChip(S.be->backendName(), true);
     S.be->unload(); S.be.reset();
     S.loaded = false;
     syncControlSensitivity();
@@ -1041,10 +1108,12 @@ static bool loadPlugin(const std::string &path) {
   }
 
   char msg[600];
-  snprintf(msg, sizeof msg, "%s (%s) · %u in / %u out · %zu params · sin medir",
-           S.be->pluginName().c_str(), S.be->pluginId().c_str(),
-           S.be->audioInputs(), S.be->audioOutputs(), S.be->params().size());
+  snprintf(msg, sizeof msg, "%s [%s] · %u in / %u out · lat %u · %zu params · sin medir",
+           S.be->pluginName().c_str(), S.be->backendName(),
+           S.be->audioInputs(), S.be->audioOutputs(), S.be->latency(),
+           S.be->params().size());
   setStatus(msg);
+  setBackendChip(S.be->backendName());
 
   // GUI en su propia ventana
   if (S.be->guiSupportsX11(false)) showPluginWindow();
@@ -1074,20 +1143,52 @@ static void ejectPlugin(GtkButton *, gpointer) {
   setStatus("Sin plugin cargado · pulsa «cargar plugin…»");
 }
 
+// Botón extra del navegador: elegir el bundle .vst3 como CARPETA (m9/fm2).
+enum { RESP_FOLDER_MODE = 100 };
+
+// Navegador de CARPETAS. GTK3 no admite mezclar archivos y carpetas en un mismo
+// chooser: ACTION_OPEN solo deja archivos y ACTION_SELECT_FOLDER solo carpetas.
+// Como un bundle .vst3 es una carpeta, el diálogo tiene dos modos y este es el
+// segundo. Devuelve la carpeta elegida (vacía si se cancela).
+static std::string pickFolder(const std::string &startDir, const char *title) {
+  GtkWidget *d = gtk_file_chooser_dialog_new(
+      title, GTK_WINDOW(S.win), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
+      "_Cancelar", GTK_RESPONSE_CANCEL, "_Cargar", GTK_RESPONSE_ACCEPT, nullptr);
+  gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_ACCEPT);
+  if (!startDir.empty()) gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(d), startDir.c_str());
+  std::string out;
+  if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT) {
+    char *n = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(d));
+    if (n) { out = n; g_free(n); }
+  }
+  gtk_widget_destroy(d);
+  return out;
+}
+
+static bool endsWithCI(const std::string &s, const char *suf) {
+  size_t n = strlen(suf);
+  if (s.size() < n) return false;
+  std::string a = s.substr(s.size() - n);
+  for (char &c : a) c = (char)tolower((unsigned char)c);
+  return a == suf;
+}
+
 static void openPluginDialog(GtkButton *, gpointer) {
   GtkWidget *dlg = gtk_file_chooser_dialog_new(
-      "Cargar plugin a medir", GTK_WINDOW(S.win), GTK_FILE_CHOOSER_ACTION_OPEN,
-      "_Cancelar", GTK_RESPONSE_CANCEL, "_Cargar", GTK_RESPONSE_ACCEPT, nullptr);
+      "Cargar plugin a medir  ·  archivo .clap/.so  (¿es un .vst3? pulsa «Carpeta VST3…»)",
+      GTK_WINDOW(S.win), GTK_FILE_CHOOSER_ACTION_OPEN,
+      "_Cancelar", GTK_RESPONSE_CANCEL, "Carpeta _VST3…", RESP_FOLDER_MODE,
+      "_Cargar", GTK_RESPONSE_ACCEPT, nullptr);
   gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
-  // OJO: en GTK3 NO existe 'set_select_folder(s)': elegir una CARPETA solo se puede con
-  // ACTION_SELECT_FOLDER (y entonces no dejaría elegir archivos). Un bundle .vst3 es una
-  // carpeta, así que aquí se carga navegando DENTRO del bundle y eligiendo el .so de
-  // Contents/x86_64-linux/ — el factory detecta la ruta '.vst3/' y manda al backend VST3
-  // (ver backend_factory.cpp). La carpeta .vst3 entera se pasa por CLI o arrastrando.
-  // Chooser con dos modos (archivos / carpeta VST3) queda para fm2.
+  // DOS MODOS (fm2): «Cargar» = ARCHIVO (.clap, .so de VST2, o el .so interno de un
+  // bundle si navegas dentro); «Carpeta VST3…» = el bundle .vst3 ENTERO, que es una
+  // carpeta: el backend resuelve solo su Contents/x86_64-linux/<x>.so
+  // (resolveBinary en vst3_plugin.cpp; el factory detecta la terminación .vst3).
 
+  // OJO: no hay filtro para «*.vst3» — un bundle .vst3 es una CARPETA y los patrones de
+  // GtkFileFilter solo casan con archivos. Para un VST3 se usa el botón «Carpeta VST3…».
   struct { const char *name, *pat; } flt[] = {
-    {"CLAP (*.clap)", "*.clap"}, {"VST3 (*.vst3)", "*.vst3"},
+    {"CLAP (*.clap)", "*.clap"},
     {"VST2 / shared (*.so)", "*.so"}, {"Todos los archivos", "*"},
   };
   for (auto &f : flt) {
@@ -1110,17 +1211,47 @@ static void openPluginDialog(GtkButton *, gpointer) {
     dir = S.path.substr(0, S.path.find_last_of('/'));
   gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dlg), dir.c_str());
 
-  if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+  // punto de partida del modo carpeta: ~/.vst3 si existe; si no, por dónde vamos
+  std::string vst3dir;
+  char *hv = g_build_filename(g_get_home_dir(), ".vst3", nullptr);
+  if (g_file_test(hv, G_FILE_TEST_IS_DIR)) vst3dir = hv;
+  g_free(hv);
+  char *cur = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(dlg));
+  if (vst3dir.empty() && cur) vst3dir = cur;
+
+  int resp = gtk_dialog_run(GTK_DIALOG(dlg));
+  std::string chosen;
+  bool asFolder = false;
+  if (resp == RESP_FOLDER_MODE) {
+    if (cur) S.lastDir = cur;              // recordamos por dónde navegaba el usuario
+    gtk_widget_destroy(dlg); dlg = nullptr;
+    chosen = pickFolder(vst3dir, "Elige la CARPETA del bundle VST3 (p. ej. «TDR Nova.vst3»)");
+    asFolder = true;
+  } else if (resp == GTK_RESPONSE_ACCEPT) {
     char *name = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
-    if (name) {
-      std::string p = name;
-      size_t s = p.find_last_of('/');
-      if (s != std::string::npos) S.lastDir = p.substr(0, s);
-      loadPlugin(p);
-      g_free(name);
-    }
+    if (name) { chosen = name; g_free(name); }
   }
-  gtk_widget_destroy(dlg);
+  if (dlg) gtk_widget_destroy(dlg);
+  if (cur) g_free(cur);
+  if (chosen.empty()) return;
+
+  size_t s = chosen.find_last_of('/');
+  if (s != std::string::npos) S.lastDir = chosen.substr(0, s);
+
+  if (!asFolder) { loadPlugin(chosen); return; }
+
+  if (endsWithCI(chosen, ".vst3")) { loadPlugin(chosen); return; }
+
+  // modo carpeta pero la carpeta no era un bundle: error CLARO en la barra (fm2)
+  char msg[700];
+  snprintf(msg, sizeof msg,
+           "«%s» no es un bundle .vst3. En «Carpeta VST3…» se elige la carpeta Nombre.vst3; "
+           "para un .clap o un .so usa el botón «Cargar».", chosen.c_str());
+  setStatusErr(msg);
+  setBackendChip("sin backend", true);
+  S.loaded = false;
+  syncControlSensitivity();
+  gtk_widget_queue_draw(S.graph);
 }
 
 // ---------------------------------------------------------------------------
@@ -1425,6 +1556,11 @@ static void buildTopBar(GtkWidget *box) {
   g_signal_connect(S.guiBtn, "clicked", G_CALLBACK(showPluginGuiBtn), nullptr);
   gtk_box_pack_start(GTK_BOX(box), S.guiBtn, FALSE, FALSE, 2);
 
+  // chip del formato: CLAP / VST2 / VST3 (o «sin backend» en rojo si la ruta no cuela)
+  S.backendChip = gtk_label_new("");
+  gtk_widget_set_size_request(S.backendChip, 0, -1);
+  gtk_box_pack_start(GTK_BOX(box), S.backendChip, FALSE, FALSE, 4);
+
   gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 6);
 
   // --- modos (grupo exclusivo) ---
@@ -1500,6 +1636,7 @@ static void buildTopBar(GtkWidget *box) {
 int main(int argc, char **argv) {
   gdk_set_allowed_backends("x11");  // ANTES de gtk_init: XWayland, imprescindible para incrustar GUIs x11
   gtk_init(&argc, &argv);
+  applyCss();          // chip del backend + errores de carga en rojo
 
   resetView();
   const char *path = argc > 1 ? argv[1] : nullptr;
