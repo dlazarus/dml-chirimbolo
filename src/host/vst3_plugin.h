@@ -34,6 +34,7 @@
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
+#include "pluginterfaces/gui/iplugview.h"   // fm3: IPlugView + IPlugFrame (XEmbed por X11)
 
 namespace chirimbolo {
 
@@ -153,16 +154,21 @@ public:
   std::string paramText(uint32_t id, double v) override;
   std::vector<ParamEvent> drainPluginEvents() override;
 
-  // --- GUI X11 (fm3; por ahora sin soportar) ---
+  // --- GUI X11 (fm3: IPlugView del controller incrustada por XEmbed) ---
   bool guiSupportsX11(bool floating = false) const override;
   bool guiCreate(bool floating = false) override;
   bool guiAttachX11(uint64_t parentWindowXid) override;
   bool guiGetSize(uint32_t &w, uint32_t &h) const override;
   bool guiShow() override;
   bool guiHide() override;
-  void guiDestroy() override {}
+  void guiDestroy() override;
   bool guiCreated() const override { return view_ != nullptr; }
   void guiIdle() override {}
+
+  // El plugin pide cambiar el tamano de su vista (IPlugFrame::resizeView): lo apunta aqui y
+  // la UI lo recoge con guiGetSize (fitPluginWindow), igual que con VST2. Llamar a GTK
+  // desde la hebra del plugin seria peligroso; guardar un numero no lo es.
+  void noteViewSize(uint32_t w, uint32_t h);
 
 private:
   void closeLibrary();
@@ -187,7 +193,10 @@ private:
   void *handler_ = nullptr;   // HostHandler (definido en el .cpp), lo poseemos nosotros
   Steinberg::Vst::IConnectionPoint  *connComp_   = nullptr;
   Steinberg::Vst::IConnectionPoint  *connCtrl_   = nullptr;
-  void                            *view_         = nullptr;   // fm3: IPlugView
+  Steinberg::IPlugView          *view_       = nullptr;   // fm3: la vista del controller
+  void                          *plugFrame_  = nullptr;   // HostPlugFrame (lo poseemos nosotros)
+  uint32_t                       guiW_ = 0, guiH_ = 0;    // tamano pedido por el plugin
+  bool                           sizeDirty_ = false;
   Steinberg::FUnknown             *host_         = nullptr;   // IHostApplication (definido en el .cpp)
   Steinberg::TUID                  classId_      = {};
 

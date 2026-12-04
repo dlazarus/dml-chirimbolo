@@ -302,6 +302,7 @@ void Vst3Plugin::closeLibrary() {
 }
 
 void Vst3Plugin::unload() {
+  guiDestroy();      // la vista del controller se despega ANTES de desactivar/destruir nada
   deactivate();
   closeLibrary();
   params_.clear(); vstIds_.clear(); values_.clear();
@@ -517,17 +518,107 @@ std::vector<ParamEvent> Vst3Plugin::drainPluginEvents() {
   return out;
 }
 
-// ------------------------------------------------------------------- GUI ---
-// fm3: la vista se crea desde el CONTROLLER (createInstance(cidController, IPlugView))
-// y se incrusta con IPlugView::attached((void*)XID, kPlatformTypeX11EmbedWindowID),
-// como hace samples/vst-hosting/editorhost (verificado en las cabeceras).
-bool Vst3Plugin::guiSupportsX11(bool floating) const {
-  (void)floating; return false;   // fm3
+// ------------------------------------------------------------------- GUI (fm3) ---
+// Secuencia, sacada de las cabeceras (iplugview.h) y del editorhost de muestra del SDK:
+//   controller_->createView(ViewType::kEditor)        -> IPlugView (nosotros lo poseemos)
+//   view->isPlatformTypeSupported("X11EmbedWindowID")  -> aqui solo sabemos X11/XEmbed
+//   view->setFrame(hostPlugFrame)                     -> el plugin puede pedir resize
+//   view->getSize(&rect)                              -> tamano pedido (pixeles fisicos)
+//   view->attached((void*)xid, "X11EmbedWindowID")    -> XEmbed dentro de nuestro XID
+//   view->removed() + view->release()                 -> al expulsar/destruir
+// OJO: createView la da el CONTROLLER (no el processor), y en 3.7 attached() NO lleva
+// factor de escala ni platformType con defecto: son (void* parent, FIDString type).
+
+class HostPlugFrame final : public IPlugFrame {
+public:
+  explicit HostPlugFrame(Vst3Plugin *owner) : owner_(owner) {}
+  // El plugin la llama al crear su vista (tamano optimo) y cuando el usuario la redimensiona.
+  // Solo apuntamos el numero; lo recoge la UI por polling (fitPluginWindow), para no tocar
+  // GTK desde la hebra del plugin.
+  tresult PLUGIN_API resizeView(IPlugView *view, ViewRect *newSize) override {
+    (void)view;
+    if (!newSize || newSize->getWidth() <= 0 || newSize->getHeight() <= 0) return kInvalidArgument;
+    owner_->noteViewSize((uint32_t)newSize->getWidth(), (uint32_t)newSize->getHeight());
+    return kResultOk;
+  }
+  tresult PLUGIN_API queryInterface(FIDString id, void **obj) override {
+    if (!obj) return kInvalidArgument;
+    if (iidEq(id, FUnknown::iid.toTUID()) || iidEq(id, IPlugFrame::iid.toTUID())) {
+      *obj = static_cast<IPlugFrame *>(this); return kResultOk; }
+    *obj = nullptr; return kNoInterface;
+  }
+  uint32 PLUGIN_API addRef() override { return 1; }
+  uint32 PLUGIN_API release() override { return 1; }
+  FUID iid;
+private:
+  Vst3Plugin *owner_;
+};
+
+void Vst3Plugin::noteViewSize(uint32_t w, uint32_t h) {
+  if (!w || !h) return;
+  std::lock_guard<std::recursive_mutex> g(mtx_);
+  guiW_ = w; guiH_ = h; sizeDirty_ = true;
 }
-bool Vst3Plugin::guiCreate(bool) { return false; }
-bool Vst3Plugin::guiAttachX11(uint64_t) { return false; }
-bool Vst3Plugin::guiGetSize(uint32_t &w, uint32_t &h) const { (void)w; (void)h; return false; }
-bool Vst3Plugin::guiShow() { return false; }
-bool Vst3Plugin::guiHide() { return false; }
+
+bool Vst3Plugin::guiSupportsX11(bool floating) const {
+  (void)floating;
+  // La vista la da el controller: sin controller no hay editor (instrumentos/efectos sin UI
+  // reportan aqui mismo false al no poder crear la vista). No creamos la vista en un metodo
+  // const: los efectos secundarios (crear una ventana) van en guiCreate.
+  return controller_ != nullptr;
+}
+
+bool Vst3Plugin::guiCreate(bool floating) {
+  (void)floating;                    // el XEmbed de GTK3 no maneja ventanas flotantes
+  if (view_) return true;
+  if (!controller_) return false;
+  IPlugView *v = controller_->createView(ViewType::kEditor);
+  if (!v) return false;              // el plugin no ofrece editor
+  if (v->isPlatformTypeSupported(kPlatformTypeX11EmbedWindowID) != kResultTrue) {
+    v->release();                    // solo sabe de Cocoa/Win: no lo podemos incrustar
+    return false;
+  }
+  if (!plugFrame_) plugFrame_ = new HostPlugFrame(this);
+  v->setFrame(static_cast<IPlugFrame *>(plugFrame_));
+  ViewRect r{};
+  if (v->getSize(&r) == kResultOk && r.getWidth() > 0 && r.getHeight() > 0) {
+    guiW_ = (uint32_t)r.getWidth(); guiH_ = (uint32_t)r.getHeight();
+  }
+  view_ = v;                         // createView lo entrega con refcount 1: lo poseemos
+  return true;
+}
+
+bool Vst3Plugin::guiAttachX11(uint64_t xid) {
+  if (!view_) return false;
+  // El XID (32 bits) se pasa como puntero, igual que hacen los hosts de referencia.
+  if (view_->attached((void *)(uintptr_t)xid, kPlatformTypeX11EmbedWindowID) != kResultOk)
+    return false;
+  ViewRect r{};                      // tras el attach muchas vistas rectican su tamano
+  if (view_->getSize(&r) == kResultOk && r.getWidth() > 0 && r.getHeight() > 0) {
+    guiW_ = (uint32_t)r.getWidth(); guiH_ = (uint32_t)r.getHeight();
+  }
+  return true;
+}
+
+bool Vst3Plugin::guiGetSize(uint32_t &w, uint32_t &h) const {
+  if (!view_ || !guiW_ || !guiH_) return false;
+  w = guiW_; h = guiH_;
+  return true;
+}
+
+// IPlugView no tiene show/hide: al hacer attached() la vista del plugin ya se mapea, y la
+// UI de Chirimbolo lo que oculta es su ventana GTK (que se lleva la incrustada dentro).
+bool Vst3Plugin::guiShow() { return view_ != nullptr; }
+bool Vst3Plugin::guiHide() { return view_ != nullptr; }
+
+void Vst3Plugin::guiDestroy() {
+  if (view_) {
+    view_->removed();                // el plugin despega su ventana de la nuestra
+    view_->release();
+    view_ = nullptr;
+  }
+  if (plugFrame_) { delete static_cast<HostPlugFrame *>(plugFrame_); plugFrame_ = nullptr; }
+  guiW_ = guiH_ = 0; sizeDirty_ = false;
+}
 
 }  // namespace chirimbolo
