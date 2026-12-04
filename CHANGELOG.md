@@ -4,7 +4,10 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
-### Formatos (m9 en curso — fm0 cerrado, fm1 por empezar)
+### Formatos (m9 en curso — fm0 y fm1 cerrados; siguiente fm2)
+- **Un clon limpio + `./build.sh` funciona de cero** (verificado 27-dic: descarga las cabeceras del
+  SDK y compila los 4 targets). En ese clon: `dyncrit-test` → `TODO OK`, `refcomp` → ataque~21 ms /
+  release~103 ms, `dml1073` y TDR Nova (eq) → `RESULTADO: OK`.
 - **Cabeceras VST3 vendorizadas**: `build.sh` baja **solo los headers** del SDK de Steinberg
   (tag fijado `v3.7.14_build_55`; 85 headers, 904 KB) a `third_party/vst3-include`, más los
   4 `.cpp` mínimos que definen los iids/FUID. No se compila el SDK: el build sigue
@@ -22,6 +25,28 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 - **Hallazgo que marca fm1**: los controllers devuelven **0 parámetros** hasta que el host
   hace el apretón de manos componente↔controller (`setComponentHandler` + `setQueryInterface`
   cruzado + `IDataExchange`). Referencias del SDK anotadas en `docs/PLAN.md` (fm1).
+- **fm1 HECHO — backend VST3 headless** (`src/host/vst3_plugin.{h,cpp}` + `backend_factory.cpp`):
+  carga del bundle, apretón de manos componente↔controller, buses, latencia/tail, `activateAt`,
+  `process()` con colas de parámetros y stub de GUI para fm3. Con **TDR Nova**: **76 parámetros**
+  visibles, buses estéreo + sidechain, latencia 184 y `RESULTADO: OK` en eq/sweep/thd/transfer;
+  **`dyn` no es estable en TDR Nova** (crash propio, ver abajo). Regresión CLAP sin cambios (10/10).
+- Lo que hacía falta **además** del handshake (medido, no estaba en la memoria):
+  `IConnectionPoint::connect()` en ambos sentidos; **`IComponentHandler` + `IComponentHandler2`**
+  (`valueChanged` está en la 2 y `performEdit` lleva 2 args en 3.7); **`IEditControllerHostEditing`**
+  para los gestos `begin/endEditFromHost` (no son de `IEditController`); cambiar un param por tres
+  caminos (gesto + `setParamNormalized` en el controller + punto en `inputParameterChanges`); y
+  **no destruir** las colas `IParamValueQueue` — un plugin se guarda el puntero y lo reutiliza.
+- Nuevo **`CHIRIMBOLO_MAX_RT=<velocidad>`**: limita el motor a tiempo real (1 = real; por defecto
+  seguimos más rápido que real). Hace falta con plugins de hebras internas y para fm8/yabridge.
+- **Hallazgo (crash): TDR Nova se cae solo** — SIGSEGV en su hebra interna `NovaFFT` al llegarle
+  audio más rápido que real en `dyn` (4/4 sin límite; a ritmo real mejora pero no desaparece), al
+  cambiar **Band 1 Ratio** (flaky 40-60 %) y a veces al enumerar parámetros (~[52]). La pila de gdb
+  solo tiene frames del `.so` de TDR: carreras internas del plugin, no del Chirimbolo. Consecuencia
+  práctica: la batería de regresión usa refcomp/dml1073 para `dyn` y TDR Nova para eq/sweep/thd/transfer.
+- Selector de archivos de la GUI: en GTK3 **no se pueden elegir carpetas** con `ACTION_OPEN` (no
+  existe `set_select_folder`), así que un bundle `.vst3` se carga eligiendo el `.so` de
+  `Contents/x86_64-linux/` — el factory detecta la ruta `.vst3/` y usa el backend VST3
+  (verificado: `lat=184`). El chooser de dos modos queda para fm2.
 - `docs/PLAN.md` (fm0) guarda la **tabla de trampas del ABI** cazadas al cotejar con las
   cabeceras: `setupProcessing`/`setProcessing` (no `startProcess`), `canProcessSampleSize`
   recibe el **tamaño simbólico**, `ProcessSetup::maxSamplesPerBlock`, `ParameterInfo::units`,

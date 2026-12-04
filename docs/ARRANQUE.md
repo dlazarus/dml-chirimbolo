@@ -1,23 +1,35 @@
 # Chirimbolo — ARRANQUE (cómo retomar y comprobar)
 
-## 🔴 Empieza aquí (02-dic-2026, v0.2.0)
+## 🔴 Empieza aquí (27-dic-2026, v0.2.0 + m9 en curso)
 
-**Prioridad 1: m9 FORMATOS.** **fm0 ya está hecho (02-dic)**: cabeceras VST3 vendorizadas +
-sonda `vst3-smoke` que recorre el ciclo de vida contra plugins reales. **Se empieza por fm1**
-(el apretón de manos componente↔controller: sin él los controllers devuelven 0 params).
-Después: VST3 GUI → `refdsp` multi-formato + `format_parity.sh` → VST2 de referencia → LV2.
-Plan con criterios de aceptación: `docs/PLAN.md` → «Plan vigente — m9 formatos».
+**Prioridad 1: m9 FORMATOS.** Ya hechos **fm0** (cabeceras VST3 vendorizadas + sonda) y
+**fm1** (backend VST3 headless completo: TDR Nova con 76 params, buses, latencia y 4/5 modos).
+**Se empieza por fm2**: selector de archivos con dos modos (archivos / carpeta `.vst3`) + chip
+del backend en la GUI. Después fm3 (GUI VST3 por X11) → fm4 (`refdsp` multi-formato +
+`format_parity.sh`, que es lo que da la paridad de verdad) → fm5 VST2 → fm6/fm7 LV2.
+Plan con criterios de aceptación: `docs/PLAN.md` → «Plan vigente — m9 formatos» (fm1 marcado
+HECHO con las trampas del ABI y el hallazgo del crash de TDR Nova).
+
 Antes de tocar nada, comprobar que lo ya hecho sigue en verde:
 
 ```bash
-cd ~/mygits/dml-chirimbolo && ./build.sh            # -> build/{chirimbolo, chirimbolo-cli}
+cd ~/mygits/dml-chirimbolo && ./build.sh            # baja CLAP y las cabeceras VST3 si faltan
 ./build/dyncrit-test                                # -> "TODO OK" (17 checks)
-./tests/refcomp/build.sh                            # -> patron con tau conocida
+./tests/refcomp/build.sh                            # patron con tau conocida
 CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
    # -> ataque~21 ms · release~103 ms (knobs 20/100, criterio tau por defecto)
-./build/vst3-smoke                                  # -> "RESULTADO: OK" (cabeceras VST3 OK)
-./build/vst3-smoke ~/.vst3/"TDR Nova.vst3"          # sonda del ciclo de vida VST3
+./build/vst3-smoke ~/.vst3/"TDR Nova.vst3"          # ciclo de vida VST3 (param=76 tras el handshake)
+CHIRIMBOLO_MEASURE=eq ./build/chirimbolo-cli ~/.vst3/"TDR Nova.vst3"     # VST3 midiendo (OK)
+# dyn con TDR Nova NO entra en la bateria: es INESTABLE (crash incluso a ritmo real).
+# Para dyn usar tests/refcomp (tau conocida) o dml1073. Ver el hallazgo del crash abajo.
 ```
+
+**Hallazgo que hay que recordar (crash)**: TDR Nova se cae solo (SIGSEGV en su hebra `NovaFFT`,
+sin frames nuestros en la pila) si le llega audio más rápido que real en `dyn` (4/4 sin límite,
+limitar el ritmo a real **reduce pero no elimina** los crashes), al cambiar **Band 1 Ratio**
+(flaky 40-60 %) y a veces al enumerar sus parámetros (~índice [52]). Es del plugin, no nuestro:
+**eq/sweep/thd/transfer con TDR sí son estables**; para `dyn` y para pruebas de params usar
+otro sujeto (refcomp, dml1073, Bertom, Signalizer, HYDRATE).
 
 La sonda VST3 (`tests/vst3_smoke.cpp`) baja las cabeceras del SDK con `./build.sh` (tag
 `v3.7.14_build_55`, 904 KB, **solo headers** — el SDK es superproyecto con submodulos, por eso

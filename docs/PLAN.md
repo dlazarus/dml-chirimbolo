@@ -38,6 +38,12 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
+> **Estado (27-dic): fm0 y fm1 HECHOS** (commits `eb8e454`, `54e7fd0`). **Siguiente = fm2**:
+> selector de archivos con dos modos (archivos / carpeta `.vst3`) y chip del backend en la GUI;
+> después fm3 (GUI VST3 por X11) y fm4 (`refdsp` + `format_parity.sh`). Comprobaciones de
+> arranque y el hallazgo del crash de TDR Nova: `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen
+> 10/10 (`dml1073` + `refcomp`).
+
 Objetivo: que **cualquier formato** entre por `PluginBackend` y dé **los mismos números**
 que el CLAP. La interfaz ya está hecha (`src/host/plugin_backend.h`) y el motor de medición
 solo la ve a ella: **no hay que tocar DSP nuevo**, solo backends.
@@ -83,12 +89,13 @@ solo la ve a ella: **no hay que tocar DSP nuevo**, solo backends.
 | `IHostApplication::getVersion` | en este SDK es `getName` + **`createInstance`** (no getVersion) |
 | `ProcessData::inputs = float**` | `AudioBusBuffers*` (un bus estéreo = 1 bus con `numChannels=2`) |
 
-**Hallazgo que manda el fm1:** el controller devuelve **`params: 0`** en los 6 plugins hasta
-que el host hace el **apretón de manos componente↔controller** (poner `IComponentHandler` con
+**Hallazgo que mandó el fm1 (ya resuelto):** el controller devuelve **`params: 0`** en los 6
+plugins hasta que el host hace el **apretón de manos componente↔controller** (poner `IComponentHandler` con
 `controller->setComponentHandler()`, `component->setQueryInterface(controller)` /
 `controller->setQueryInterface(component)` y conectar `IDataExchange`). Referencias del SDK
 para hacerlo: `public.sdk/source/vst/hosting/{connectionproxy,hostdataexchangehandler,hostclasses,parameterchanges,processdata}.cpp`.
-**Eso es lo primero de fm1**, y explica también por qué `--param` no verá nada sin él.
+**Así está hecho en fm1** (`connectComponentAndController()` en `src/host/vst3_plugin.cpp`);
+sin eso `--param` no ve nada porque no hay parámetros que listar.
 
 **Ojo con los gemelos de winvst-linux:** `bx-console-clone.vst3` y `d_smoke.vst3` **petan
 (SIGSEGV) en `getFactoryInfo`** cargados con estas cabeceras (construidos con SDK 3.7).
@@ -156,9 +163,12 @@ Añadir flag `CHIRIMBOLO_VST3_OFFLINE=1` (probar `ProcessSetup::kOffline|kNoQueu
 nuestro modo natural, y comparar curvas con/sin).
 **Aceptación**: los 5 modos headless dan `RESULTADO: OK` sobre los sujetos de abajo y las
 curvas EQ/THD/Transferencia del clon **coinciden con su gemelo CLAP en ±0,2 dB**.
-**Resultado medido (27-dic)**: TDR Nova — eq/sweep/thd/transfer OK sin límite; **dyn OK solo con
-`CHIRIMBOLO_MAX_RT=1`**; 76 params visibles y `--param` funciona (con la salvedad del Ratio).
-La paridad con el gemelo CLAP aún no: eso es fm4.
+**Resultado medido (27-dic)**: TDR Nova — **eq/sweep/thd/transfer estables y OK**; **`dyn` NO es
+estable** en este plugin (SIGSEGV propio, incluso con `CHIRIMBOLO_MAX_RT=1`: 2/2 OK en una serie
+y 1/2 crash en el clon limpio — el ritmo real *reduce* pero no elimina). 76 params visibles y
+`--param` funciona (con la salvedad del Ratio). **fm1 se cierra con 4/5 modos en TDR Nova**: el
+quinto modo se valida en los otros sujetos (refcomp/dml1073 sí dan dyn OK en VST3? aún no probado
+=> tarea de fm2). La paridad con el gemelo CLAP aún no: eso es fm4.
 
 ### fm2 — Conectar en la app (media sesión)
 `backend_factory.cpp` (`.vst3` como **directorio** y su `.so` interno), selector de ficheros
