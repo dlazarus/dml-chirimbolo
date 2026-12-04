@@ -50,6 +50,8 @@ public:
   void process(float *const *inCh, float *const *outCh, uint32_t frames) override;
 
   const std::vector<ParamInfo> &params() const override { return params_; }
+  // VST2 identifica sus parámetros POR ÍNDICE: el id de la interfaz ya es el nativo.
+  bool paramsIdIsNative() const override { return true; }
   double getParam(uint32_t id) override;
   void   queueParam(uint32_t id, double value) override;
   std::string paramText(uint32_t id, double v) override;

@@ -144,6 +144,10 @@ public:
 
   // --- params (id = INDICE; value normalizado 0..1) ---
   const std::vector<ParamInfo> &params() const override { return params_; }
+  // Los ParamID de VST3 son uint32 ARBITRARIOS: la interfaz habla por índice, así que
+  // aquí se imprime el id real (en hexadecimal, como lo muestran los editores) para que
+  // el usuario sepa qué knob está tocando (m9/fm2).
+  std::string nativeParamId(uint32_t index) const override;
   double getParam(uint32_t id) override;
   void   queueParam(uint32_t id, double value) override;
   std::string paramText(uint32_t id, double v) override;

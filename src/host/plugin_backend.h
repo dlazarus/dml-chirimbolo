@@ -65,6 +65,13 @@ public:
 
   // --- parámetros (id = índice; value NORMALIZADO 0..1) ---
   virtual const std::vector<ParamInfo> &params() const = 0;
+  // Id NATIVO del formato para ese índice (VST3 ParamID, CLAP clap_id, …) en texto legible.
+  // Vacío cuando el id nativo coincide con el índice (VST2) o el formato no expone ninguno.
+  // Sirve para imprimir el mapeo índice ↔ id real (m9/fm2): la interfaz siempre habla por índice.
+  virtual std::string nativeParamId(uint32_t index) const { (void)index; return {}; }
+  // true si los ParamInfo.id que devuelve este backend SON ya el id nativo del formato
+  // (CLAP: clap_id). false si el id que ve el host es un índice (VST3, VST2, LV2).
+  virtual bool paramsIdIsNative() const { return false; }
   virtual double getParam(uint32_t id) = 0;
   virtual void   queueParam(uint32_t id, double value) = 0;
   virtual std::string paramText(uint32_t id, double v) = 0;

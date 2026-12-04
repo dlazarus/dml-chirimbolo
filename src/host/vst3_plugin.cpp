@@ -479,6 +479,14 @@ void Vst3Plugin::queueParam(uint32_t id, double value) {
   pending_.push_back({id, value});
 }
 
+// Mapeo índice ↔ ParamID real, para imprimirlo en la tabla (m9/fm2).
+std::string Vst3Plugin::nativeParamId(uint32_t index) const {
+  if (index >= vstIds_.size()) return {};
+  char buf[32];
+  snprintf(buf, sizeof buf, "0x%04X", vstIds_[index]);
+  return buf;
+}
+
 std::string Vst3Plugin::paramText(uint32_t id, double v) {
   if (controller_ && id < vstIds_.size()) {
     String128 buf{};

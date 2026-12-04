@@ -68,6 +68,10 @@ public:
 
   // --- parámetros ---
   const std::vector<ParamInfo> &params() const override { return params_; }
+  // CLAP: el ParamInfo.id que se expone YA es el clap_id nativo (no siempre coincide con
+  // la posición en la lista), así que nativeParamId() devuelve ese mismo id.
+  bool paramsIdIsNative() const override { return true; }
+  std::string nativeParamId(uint32_t index) const override;
   double getParam(uint32_t id) override;
   void   queueParam(uint32_t id, double value) override;  // aplicado en próximo process
   std::string paramText(uint32_t id, double v) override;  // value_to_text del plugin

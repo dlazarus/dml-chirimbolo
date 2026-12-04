@@ -2,8 +2,11 @@
 // Chirimbolo — Copyright (C) 2026 Dani
 
 // chirimbolo — verificación CLI del host (m2) + medidas headless
-//   chirimbolo-cli <plugin> [--sr 48000] [--param id=val]
-// El backend se elige por extensión: .clap → CLAP, .so/.vst → VST2.
+//   chirimbolo-cli <plugin> [--sr 48000] [--param indice=valor]
+// El backend se elige por extensión: .clap → CLAP, .vst3 (directorio) → VST3,
+// .so/.vst → VST2. --param va SIEMPRE por INDICE de la tabla que imprime el CLI;
+// esa tabla muestra además el id NATIVO del plugin (clap_id / ParamID VST3) para
+// que sepas qué knob estás tocando de verdad (m9/fm2).
 #include "../host/plugin_backend.h"
 #include "../host/clap_host.h"
 #include "../dsp/measurement.h"
@@ -47,11 +50,19 @@ int main(int argc, char **argv) {
   if (!p.activateAt(sr, 16, 2048)) { fprintf(stderr, "ERROR activateAt(%g)\n", sr); return 1; }
   printf("sr=%.0f lat=%u\n", p.sampleRate(), p.latency());
 
-  printf("\nParámetros (%zu):\n", p.params().size());
-  for (auto &pi : p.params())
-    printf("  [%2u] %-22s %8.3f .. %8.3f def %8.3f  %s %s\n",
-           pi.id, pi.name.c_str(), pi.min, pi.max, pi.def,
+  // Tabla de parámetros: [--param INDICE=...] habla por índice; la columna «id»
+  // es el identificador nativo del formato (CLAP: clap_id; VST3: ParamID en hex).
+  printf("\nParámetros (%zu) — --param va por INDICE:\n", p.params().size());
+  printf("  #  id nativo      nombre                   min        max      default  lectura\n");
+  size_t idx = 0;
+  for (auto &pi : p.params()) {
+    std::string nid = p.nativeParamId(p.paramsIdIsNative() ? (uint32_t)idx : pi.id);
+    if (nid.empty()) nid = "(idx)";
+    printf("  %2zu %-14s  %-22s %8.3f .. %8.3f %8.3f  %s %s\n",
+           idx, nid.c_str(), pi.name.c_str(), pi.min, pi.max, pi.def,
            pi.discrete ? "step" : "    ", p.paramText(pi.id, pi.def).c_str());
+    ++idx;
+  }
 
   // sanity: senoidal 1 kHz por los dos canales
   for (auto &[id, v] : pset) p.queueParam(id, v);
@@ -69,7 +80,9 @@ int main(int argc, char **argv) {
   for (int w = 0; w < 8; ++w) p.process(inC, outC, N);
   for (auto &[id, v] : pset) {
     double got = p.getParam(id);
-    printf("param %u pedido=%.3f leido=%.3f (%s)\n", id, v, got, p.paramText(id, got).c_str());
+    std::string nid = p.nativeParamId(id);
+    printf("param [%u]%s pedido=%.3f leido=%.3f (%s)\n", id,
+           nid.empty() ? "" : (" id=" + nid).c_str(), v, got, p.paramText(id, got).c_str());
   }
   p.process(inC, outC, N);
 

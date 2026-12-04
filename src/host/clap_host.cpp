@@ -249,6 +249,12 @@ void ClapPlugin::refreshParams() {
   }
 }
 
+// El id que guarda refreshParams() es el clap_id nativo del plugin.
+std::string ClapPlugin::nativeParamId(uint32_t index) const {
+  if (index >= params_.size()) return {};
+  return std::to_string(params_[index].id);
+}
+
 double ClapPlugin::getParam(uint32_t id) {
   double v = 0;
   if (paramsX_ && plugin_ && paramsX_->get_value(plugin_, id, &v)) return v;
