@@ -1,6 +1,19 @@
 # Chirimbolo — ARRANQUE (cómo retomar y comprobar)
 
-## 🔴 Empieza aquí (05-dic-2026, v0.2.0 + m9 en curso)
+## 🔴 Empieza aquí (06-dic-2026 tarde: **m9 CERRADO con v0.3.0**; decidir siguiente hito)
+
+**m9 FORMATOS está cerrado**: CLAP + VST2 + VST3 + LV2 con `PARIDAD OK 64/64`, GUIs en los
+cuatro (sondas `vst2-gui-probe` 14/14 y `lv2-gui-probe` 12/12 + fotos visuales), tag `v0.3.0`.
+Pendientes declarados: «plugin real de terceros» VST2/LV2 (instalar `calf`/`artyfx` pide
+`sudo` → preguntar) y fm8 yabridge (APLAZADO: Wine incompatible en este equipo). CI en local a
+propósito (decisión del usuario). Siguiente paso: **decidir hito** — m11 (null-test A/B,
+espectrograma, CPU, panel de params: `ideas-futuras.md`) u otra vía que pida el usuario.
+Verdad de campo sigue siendo: `./build.sh && ./build/dyncrit-test && ./tests/format_parity.sh`
+(+ las dos sondas GUI, y `lv2-smoke` desde `tests/refdsp`).
+
+---
+
+### (histórico de la sesión de m9 — 05/06-dic)
 
 **Prioridad 1: m9 FORMATOS.** Ya hechos **fm0** (cabeceras VST3 vendorizadas + sonda), **fm1**
 (backend VST3 headless), **fm2** (multi-formato en la app: navegador con dos modos —archivo /

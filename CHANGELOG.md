@@ -4,7 +4,31 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
-### Formatos (m9 en curso — fm0…fm7 cerrados; siguiente fm8: yabridge + cierre v0.3.0)
+_(nada desde v0.3.0)_
+
+## v0.3.0 — 2026-12-06 — **m9 FORMATOS**: CLAP + VST2 + VST3 + LV2, con paridad medida
+
+Tabla de paridad (`./tests/format_parity.sh`, el mismo DSP de referencia envuelto en los cuatro
+formatos — la verdad de campo): **`PARIDAD OK 64/64`**
+
+| medida | CLAP | VST3 | VST2 | LV2 |
+|---|---|---|---|---|
+| tau ataque/release (knobs 20/100 ms) | 21 / 103 | 21 / 103 | 21 / 103 | 21 / 103 |
+| criterio band10 (knobs 20/100) | 55 / 177 | 55 / 177 | 55 / 177 | 55 / 177 |
+| tau con knobs 40/200 (el knob VIAJA) | 41 / 203 | 41 / 203 | 41 / 203 | 41 / 203 |
+| gain reduction a 0 dBFS | −7,26 dB | −7,26 | −7,26 | −7,26 |
+| barrido (GR al final del barrido) | −7,34 dB | −7,34 | −7,34 | −7,34 |
+| THD | −90,2 dB | −90,2 | −90,2 | −90,2 |
+| EQ (impulso: plana) | −0,03 dB | −0,03 | −0,03 | −0,03 |
+
+GUIs incrustadas en los cuatro (verificadas con sondas automáticas SIN tocar el escritorio y
+con fotos en pantalla): `vst2-gui-probe` 14/14, `lv2-gui-probe` 12/12. Plugins VST3 reales
+(TDR Nova, EQ Curve Analyzer…) con su GUI dentro de la ventana y el knob moviendo la curva en
+vivo. **Aplazado por decisión del usuario**: fm8 (Windows vía yabridge — Wine incompatible en
+el equipo de desarrollo) y el «plugin real de terceros» para VST2/LV2 (pide instalar `calf`/
+`artyfx`). La CI queda **en local a propósito**: no hay workflow en GitHub (ver DECISIONES).
+
+### Formatos (fm0…fm7, 02–06 dic)
 - **fm7 — UI LV2 X11 (06-dic)**: la UI del sujeto es un `.so` APARTE en el bundle (`ui:binary`
   en el manifest, `ui:ui` en el plugin), descubierta por lilv (`lilv_plugin_get_uis` +
   `lilv_ui_is_supported`) y dlopenada por el backend; `ui:parent` pasa el XID del padre **en si**

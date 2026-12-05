@@ -38,7 +38,8 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
-> **Estado (06-dic): fm0, fm1, fm2, fm3, fm4, fm5, fm6 y fm7 HECHOS.**
+> **Estado (06-dic): m9 CERRADO con v0.3.0.** fm0…fm7 HECHOS (fm8 yabridge aplazado por el
+> usuario; «plugin real de terceros» VST2/LV2 pendiente de `sudo`).
 > **`./tests/format_parity.sh` → `PARIDAD OK 64/64`** (verdad de campo de m9): el mismo DSP
 > (`tests/refdsp/refcomp_dsp.h`) envuelto en **CLAP + VST3 + VST2 + LV2** da las mismas lecturas.
 > **Siguiente**: **CIERRE de m9** (README + CHANGELOG v0.3.0 + tag; decisiones del usuario).
@@ -732,7 +733,10 @@ top-level que en VST2).
   por fases attack/compression/release); manual DDMF PD v2.6 (**no da ningún número** de
   ataque/release, sólo envolvente visual + 0.4-1.5 s por nivel en Ramp «> ataque»).
 
-- [ ] **m9 fase 2 — FORMATOS (🔴 PRIORIDAD 1, abierta 02-dic)** — desglosado arriba en
+- [x] **m9 fase 2 — FORMATOS (🔴 PRIORIDAD 1, 02→06-dic) — CERRADO con v0.3.0 (06-dic)**,
+  con dos criterios declarados como pendientes: «plugin real de terceros» VST2/LV2 (pide `sudo`)
+  y Windows/yabridge (fm8 APLAZADO por decisión del usuario). Ver CHANGELOG v0.3.0.
+  Desglosado arriba en
   **«Plan vigente — m9 formatos»** con sub-hitos fm0…fm8 y criterios de aceptación.
   **Hechos (05/06-dic): fm0, fm1, fm2, fm3, fm4, fm5, fm6 y fm7** → `./tests/format_parity.sh`
   cierra la mesa: **`PARIDAD OK 64/64` con CLAP + VST3 + VST2 + LV2** (mismo DSP, tres

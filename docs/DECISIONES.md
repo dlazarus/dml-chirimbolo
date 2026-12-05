@@ -119,3 +119,42 @@
   `extra/` (`calf`, `artyfx`, `amsynth-lv2`, `blop.lv2`) se instalan con pacman → se pide permiso
   explícito (regla del proyecto). Mientras tanto el criterio «plugin real medido de punta a
   punta» queda cubierto solo para CLAP (dml1073) y VST3 (TDR Nova y 5 más).
+
+## Decisiones de m9 (fm5, fm7 y cierre v0.3.0), 06-dic-2026
+
+- **Confiar en la fuente, no en la memoria: `audioMasterAutomate` pasa el valor en `opt`**
+  (06-dic). El host VST2 leía `value` (siempre 0) «porque sí». Cotejado con el `aeffect.h`
+  oficial del SDK 2.4: `[index]: index of parameter, [opt]: parameter value`. Pagado como bug
+  silencioso: la sonda lo cazó (el automate llegaba con 0). Regla: cualquier convención de ABI
+  que se afirme, contra el header oficial ese mismo día.
+- **El host llama a `effEditIdle` / `LV2UI_Idle_Interface` por su cuenta** (06-dic, tickPoll
+  cada 33 ms → `guiIdle()`). No esperar a que el plugin pida `audioMasterIdle`: hay editores
+  (nuestro sujeto, y no pocos reales) que bobebean sus eventos X11 en el idle y sin ese pulso
+  del host se congelan. En CLAP/VST3 `guiIdle()` es no-op.
+- **Sondas GUI SIN escritorio: ventana padre NO mapeada + `XSendEvent`, nunca XTEST** (06-dic).
+  Un padre sin mapear hace el editor «unviewable» (no se pinta nada en la pantalla del usuario)
+  y los botones sintéticos por `XSendEvent` los acepta cualquier `XCheckWindowEvent`, mientras
+  que XTEST movería el ratón real y dispararía el diálogo de «Escritorio remoto» de GNOME. Con
+  esto fm5/fm7 tienen verdad de campo verificable en CI/Xvfb sin pedir permiso de CU. Pagado
+  del padre propio: hay que `XFlush` tras crearlo (el plugin abre SU conexión X y si aún no ve
+  la ventana, `XCreateWindow` → BadWindow).
+- **LV2 UI: UN solo `rdf:type` y la colección `LilvUIs` es DUEÑA de los `LilvUI`** (06-dic).
+  lilv 0.28 declara «Corrupt UI» si la UI declara `a ui:UI , ui:X11UI` a la vez (basta
+  `ui:X11UI`, que ya es subclase); y tras `lilv_uis_free` los punteros `LilvUI` quedan colgando
+  (segfault en `lilv_node_as_string` cazado con gdb): copiar URI y binario ANTES de liberar.
+  `lilv_uis_get` pide `LilvIter*`, la misma trampa de fm6 con `lilv_plugins_*`.
+- **El `.so` de la UI, como el del plugin: `keepLibraryLoaded`, nunca `dlclose`** (06-dic).
+  Misma razón que fm2/world de lilv: hebras del plugin sobre código desmapeado = SIGSEGV al
+  expulsar.
+- **CI: en LOCAL a propósito** (decisión del usuario, 06-dic). El workflow está escrito y
+  probado localmente (dyncrit + format_parity + sondas bajo Xvfb + lv2-smoke + 5 modos), pero
+  push de `.github/` pide al token el scope `workflow` y no compensa ahora: la verdad de campo
+  son las órdenes de `docs/ARRANQUE.md`, pasadas a mano al cerrar sesión. Se reactivaría si se
+  trabaja desde otra máquina (p. ej. un futuro fm8). `ci.yml` queda local, oculto en `.gitignore`.
+- **fm8 (Windows vía yabridge): APLAZADO** (decisión del usuario, 06-dic). El Wine de este
+  equipo no es compatible con yabridge y cambiar de sistema solo para eso no vale; no bloquea
+  el cierre de m9 (yabridge expondría los `.dll` como formatos ya soportados; lo único nuevo
+  sería el throttle a ritmo real).
+- **Cierre de m9 con dos criterios pendientes, declarados**: «plugin real de terceros» para
+  VST2/LV2 (pide `sudo` — `calf`/`artyfx` — y no se instaló) y Windows/yabridge (aparcado).
+  Se documentan como pendientes en README/CHANGELOG en vez de dar el hito por redondo.
