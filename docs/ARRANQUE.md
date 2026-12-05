@@ -34,9 +34,30 @@ sin nada en pantalla. PAGADO: lilv 0.28 exige UN SOLO `rdf:type` en el recurso d
 («Corrupt UI» si declaras `ui:UI` + `ui:X11UI`), `lilv_uis_get` pide `LilvIter*`, y la colección
 `LilvUIs` es DUEÑA de los `LilvUI` (copiar URI/binario antes de `lilv_uis_free`).
 
-**Siguiente paso: fm8** (Windows vía yabridge + cierre de m9: README, CHANGELOG v0.3.0, CI con
-`dyncrit-test` + `format_parity` + `vst2-gui-probe` + `lv2-gui-probe`). Suelto: fotos visuales
-en la app de la GUI VST2 y la UI LV2 (pedir CU), y los sujetos reales de terceros (sudo).
+**VERIFICACIÓN VISUAL HECHA el 06-dic (tarde, con CU concedido)** — resultados literales:
+- `./build/chirimbolo tests/refdsp/build/refcomp.vst.so`: chip `VST2`, ventana «Chirimbolo ·
+  DML refcomp» con el editor dentro (barras Threshold −10 dB…), y **arrastrar la barra de
+  Threshold a −77,44 dB hundió la curva medida** de 0 dB a la zona de −20 dB (ratio 4:1: cuadra
+  con la cuenta). La barra de estado llegó a decir «el plugin ha redimensionado su GUI:
+  460×196» (ese es el `sizeWindow` por polling de tickPoll funcionando).
+- `./build/chirimbolo tests/refdsp/build/refcomp.lv2`: chip `LV2`, UI verde «LV2 UI (X11,
+  ui:parent)» incrustada, arrastre igual (Threshold → −77,37, curva hundida) y **expulsar con
+  la UI abierta no tumba la app**.
+- Pagado de CU: los clics de `gui_action` (ydotool pelado) NO llegaban a esta app; lo que
+  funciona es `apolo-mouse.py` (uinput ABS, daemon vivo). Ojo: el botón «marcha» queda TAPADO
+  por la ventana del plugin (barra superior desbordada a 1920 px) — ocultar la ventana del
+  plugin con su × primero. El × y el foco tampoco respondían a `gui_action`: con apolo-mouse sí.
+
+**fm8 APLAZADO (decisión del usuario, 06-dic)**: el Wine de este equipo no es compatible con
+yabridge y cambiar de sistema para probar es un follón → «lo haremos más adelante si es que
+llegamos a hacerlo». Windows queda fuera de m9 por decisión, no por límite técnico del motor
+(yabridge 5 expone los .dll como VST3/LV2/CLAP nativos; nuestro thottling `CHIRIMBOLO_MAX_RT`
+sería lo único nuevo).
+
+**Siguiente paso: CIERRE de m9 sin fm8** — README (formatos + «un `.vst3` es una carpeta» +
+sondas), CHANGELOG v0.3.0 con la tabla de paridad pegada, y decidir release/tag. Suelto:
+sujeto real de terceros (LV2 `calf`/`artyfx` por `sudo pacman -S` → preguntar; VST2 de terceros
+casi no hay en Linux) y empujar `.github/workflows/ci.yml` (ver token abajo).
 
 **Ojo con los sujetos reales**: en este equipo NO hay ni un VST2 ni un LV2 de terceros
 (`/usr/lib/lv2` son solo los bundles de la especificación, sin `.so`; no hay `.vst.so`).

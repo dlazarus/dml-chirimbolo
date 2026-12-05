@@ -41,10 +41,11 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 > **Estado (06-dic): fm0, fm1, fm2, fm3, fm4, fm5, fm6 y fm7 HECHOS.**
 > **`./tests/format_parity.sh` → `PARIDAD OK 64/64`** (verdad de campo de m9): el mismo DSP
 > (`tests/refdsp/refcomp_dsp.h`) envuelto en **CLAP + VST3 + VST2 + LV2** da las mismas lecturas.
-> **Siguiente**: **fm8** (Windows vía yabridge + cierre de m9). Las GUIs de fm5/fm7 cerradas
-> con sondas automáticas: `./build/vst2-gui-probe` → `VST2 GUI SONDA OK` (14/14) y
-> `./build/lv2-gui-probe` → `LV2 UI SONDA OK` (12/12), ambas sin tocar el escritorio.
-> Suelto pendiente: fotos visuales en la app de las dos GUIs (pedir CU al usuario).
+> **Siguiente**: **CIERRE de m9** (README + CHANGELOG v0.3.0 + tag; decisiones del usuario).
+> **fm8 APLAZADO** (Wine de este equipo incompatible con yabridge; decisión 06-dic). GUIs
+> cerradas con sonda Y con foto visual (06-dic tarde): `vst2-gui-probe` 14/14 + editor VST2
+> incrustado y arrastre que hunde la curva (Threshold −77,4 dB → −20 dB); `lv2-gui-probe` 12/12
+> + UI LV2 incrustada, arrastre igual y expulsar con UI abierta no tumba.
 > Suelto: **no hay sujeto real** (de terceros) ni para VST2 ni para LV2 en este equipo; probar
 > uno real pide `sudo` (`calf`, `artyfx`…) y hay que preguntarle al usuario. Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
 > y el `dlerror` nuestros): `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen 10/10 (`dml1073` +
@@ -413,13 +414,21 @@ Lo que LV2 hace de otra manera (pagado y anotado, no adivinado):
 Queda del formato: State/presets sigue sin implementar (igual que fm6), y la foto visual en la
 app real (pendiente de CU).
 
-### fm8 — Windows vía yabridge (bonus, 1 sesión) y cierre
-yabridge 5.x expone VST2/VST3/CLAP de Windows como **VST3/LV2/CLAP nativos** (verificado en
-su README) → Windows entra por la puerta de formatos que ya tengamos, sin tocar Wine desde la
-app. Riesgo: yabridge asume ritmo realtime y nuestro motor va «más rápido que real» → añadir
-`CHIRIMBOLO_MAX_RT=1` (throttle). Cierre: METODOLOGIA/DECISIONES, m9 `[x]` con la tabla de
-paridad pegada, README (formatos + «un `.vst3` es una carpeta»), CHANGELOG **v0.3.0** y CI que
-ejecte `dyncrit-test` + `format_parity`.
+### fm8 — Windows vía yabridge — 🕓 APLAZADO (decisión del usuario, 06-dic-2026)
+El Wine de este equipo **no es compatible con yabridge** y cambiar de sistema solo para esto
+no vale la pena: «lo haremos más adelante si es que llegamos a hacerlo». Queda documentado el
+camino por si algún día se retoma (en otro equipo, p. ej. el Debian con yabridge+wine 9.21 que
+ya se montó para winvst-linux): yabridge 5.x expone VST2/VST3/CLAP de Windows como
+**VST3/LV2/CLAP nativos** → Windows entra por los backends que YA existen; lo único nuevo
+sería `CHIRIMBOLO_MAX_RT=1` (throttle a ritmo real, porque yabridge asume realtime y nuestro
+motor va más rápido que real). **No bloquea el cierre de m9.**
+
+### Cierre de m9 (sin fm8) — pendiente de decisiones del usuario
+README (formatos + «un `.vst3` es una carpeta» + sondas), CHANGELOG **v0.3.0** con la tabla de
+paridad, tag + release. Pendientes del criterio «plugin real de terceros»: LV2 entra con
+`calf`/`artyfx` (`sudo pacman -S`, preguntar); VST2 de terceros nativos de Linux casi no
+existen hoy (criterio razonablemente sustituible por el yabridge futuro o por darlo por no
+aplicable). La CI ya está escrita; falta empujarla (token sin scope `workflow`).
 
 ### Objetos de prueba reales en este equipo (inventariado 02-dic)
 | Ruta | Formato | Para qué sirve |
@@ -729,11 +738,11 @@ top-level que en VST2).
   cierra la mesa: **`PARIDAD OK 64/64` con CLAP + VST3 + VST2 + LV2** (mismo DSP, tres
   sistemas de unidades), `./build/vst2-gui-probe` → `VST2 GUI SONDA OK` (GUI VST2) y
   `./build/lv2-gui-probe` → `LV2 UI SONDA OK` (UI LV2 X11).
-  **Quedan**: fm8 (yabridge + cierre: README, METODOLOGIA/DECISIONES, CHANGELOG v0.3.0; la CI
-  ya está montada desde 06-dic: `.github/workflows/ci.yml` con `dyncrit-test` + `format_parity`
-  + las dos sondas GUI bajo Xvfb) y el criterio «plugin
-  real de terceros» para
-  VST2/LV2, que pide instalar algo (`calf`, `artyfx`…) → **decisión del usuario**.
+  **Quedan (06-dic)**: el **cierre** (README, CHANGELOG v0.3.0, tag — decidir) y el criterio
+  «plugin real de terceros» (LV2: `calf`/`artyfx` por `sudo` → preguntar; VST2 nativos de Linux
+  casi no existen). **fm8 (yabridge) APLAZADO** por decisión del usuario (Wine incompatible en
+  este equipo). La CI ya está escrita y probada localmente; empujarla pide dar al token el scope
+  `workflow` (o subirla a mano desde la web de GitHub).
 - [ ] **m11 fase 2 (secundaria)** — null-test A/B, espectrograma 2D, CPU, panel de params
   nativo, curva de gain reduction, exportar CSV (ver `ideas-futuras.md`).
 
