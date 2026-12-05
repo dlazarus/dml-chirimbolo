@@ -22,6 +22,21 @@ datos de DDMF; la metodología documentada está en [`docs/METODOLOGIA.md`](docs
 *La captura: Chirimbolo barriendo la respuesta de un previo/EQ (DML 1073) con la GUI del plugin
 incrustada a la derecha (en la captura la app aún se llamaba "plugdoc", el nombre antiguo).*
 
+## Probar sin instalar: AppImage
+
+En [Releases](../../releases) hay un **AppImage** para Linux x86_64 (Ubuntu 22.04/24.04,
+Debian 12+, Fedora 36+, Mint 21+…): un solo fichero con GTK y librerías dentro.
+
+```bash
+chmod +x Chirimbolo-v0.3.0-x86_64.AppImage
+./Chirimbolo-v0.3.0-x86_64.AppImage
+```
+
+Si tu distro no tiene FUSE/libfuse2 (Fedora, Arch…) usa
+`--appimage-extract-and-run`; con `--cli <plugin>` se lanza el CLI de medición.
+Se construye solo en GitHub Actions ([`.github/workflows/appimage.yml`](.github/workflows/appimage.yml));
+localmente, `./packaging/appimage/make-appimage.sh` (necesita Docker).
+
 ## Qué hace hoy
 
 - **Formatos** (m9, con tabla de paridad entre los cuatro — mismo DSP, mismas lecturas):
