@@ -5,9 +5,20 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export GSETTINGS_SCHEMA_DIR="$HERE/usr/share/glib-2.0/schemas"
-# Caché de cargadores gdk-pixbuf (para iconos PNG/SVG del tema GTK)
-_pb_cache="$(ls "$HERE"/usr/lib/gdk-pixbuf-2.0/*/loaders.cache 2>/dev/null | head -1)"
-[ -n "$_pb_cache" ] && export GDK_PIXBUF_MODULE_FILE="$_pb_cache"
+
+# Caché de cargadores gdk-pixbuf (PNG/SVG): GDK 2.42 (Ubuntu 22.04, con la que se
+# compila) NO admite rutas relativas en loaders.cache, y el punto de montaje del
+# AppImage cambia en cada arranque. Se materializa la plantilla @APPDIR@ generada
+# al empaquetar -> caché del usuario, o /tmp si no es escribible.
+PB_IN="$(ls "$HERE"/usr/lib/gdk-pixbuf-2.0/*/loaders.cache.in 2>/dev/null | head -1)"
+if [ -n "$PB_IN" ]; then
+  PB_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/chirimbolo-loaders.cache"
+  mkdir -p "$(dirname "$PB_CACHE")" 2>/dev/null || PB_CACHE="/tmp/chirimbolo-loaders-${UID}.cache"
+  if sed "s|@APPDIR@|$HERE|g" "$PB_IN" > "$PB_CACHE" 2>/dev/null; then
+    export GDK_PIXBUF_MODULE_FILE="$PB_CACHE"
+  fi
+fi
+
 # Temas (Adwaita empaquetado) e iconos hicolor
 export XDG_DATA_DIRS="$HERE/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 

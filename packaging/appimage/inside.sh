@@ -73,15 +73,20 @@ if [ -n "$LOADERS_SRC" ]; then
   QUERY=$(find /usr/lib -maxdepth 4 -name 'gdk-pixbuf-query-loaders' -type f | head -1)
   [ -n "$QUERY" ] || { echo "ERROR: no encuentro gdk-pixbuf-query-loaders"; exit 1; }
   "$QUERY" "$DEST"/*.so > "${DEST%/*}/loaders.cache"
+  # Plantilla con @APPDIR@: el punto de montaje del AppImage cambia en cada arranque y
+  # GDK 2.42 no admite rutas relativas -> AppRun materializa esta plantilla en runtime.
+  sed "s|$DEST|@APPDIR@/usr/lib/gdk-pixbuf-2.0/$VERDIR/loaders|g" "${DEST%/*}/loaders.cache" > "${DEST%/*}/loaders.cache.in"
 fi
 
 # GSettings: esquemas de GTK (el selector de ficheros los necesita)
 cp /usr/share/glib-2.0/schemas/*.xml "$APPDIR/usr/share/glib-2.0/schemas/" 2>/dev/null || true
 glib-compile-schemas "$APPDIR/usr/share/glib-2.0/schemas"
 
-# Tema Adwaita (por si el destino lo tiene muy tocado) + iconos hicolor
+# Tema Adwaita + tema de iconos Adwaita (GTK aborta con_assert si un icono falla al
+# cargar: sin el tema empaquetado, un host sin adwaita-icon-theme rompería la GUI)
 [ -d /usr/share/themes/Adwaita ] && cp -a /usr/share/themes/Adwaita "$APPDIR/usr/share/themes/"
-[ -d /usr/share/icons/hicolor/index.theme ] && cp /usr/share/icons/hicolor/index.theme "$APPDIR/usr/share/icons/hicolor/"
+[ -d /usr/share/icons/Adwaita ] && cp -a /usr/share/icons/Adwaita "$APPDIR/usr/share/icons/"
+[ -f /usr/share/icons/hicolor/index.theme ] && cp /usr/share/icons/hicolor/index.theme "$APPDIR/usr/share/icons/hicolor/"
 
 # RPATH: los binarios buscan en ../lib; las .so entre sí, en su propio directorio
 for f in "$APPDIR"/usr/bin/*;            do patchelf --set-rpath '$ORIGIN/../lib' "$f"; done
