@@ -4,7 +4,20 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
-### Formatos (m9 en curso — fm0…fm3 cerrados; siguiente fm4)
+### Formatos (m9 en curso — fm0…fm4 cerrados, fm5 a medias; siguiente fm6 LV2)
+- **fm4 — PARIDAD de formatos (05-dic)**: `./tests/format_parity.sh` + `tests/golden.json` pasan a
+  ser **la verdad de campo de m9** → **`PARIDAD OK 48/48`**. El mismo DSP de referencia
+  (`tests/refdsp/refcomp_dsp.h`, header-only) envuelto en **CLAP, VST3 y VST2** da lecturas
+  idénticas: τ 21/103 ms (knobs 20/100), band10 55/177, **τ 41/203 con knobs 40/200** (el knob
+  viaja host→plugin; no es que acierte por el valor por defecto), GR −7,26 dB, barrido −7,34 dB,
+  THD −90,2 dB, EQ −0,03 dB. `refcomp.vst3` y `refcomp.vst.so` escritos **a mano** sobre las
+  cabeceras (sin `public.sdk` compilado). LV2 sale SKIP hasta fm6.
+  - Error pagado en el refactor del DSP: una **local `gLin` que ocultaba el miembro** hacía
+    arrancar el polo desde basura → τ~2/5 ms y −33 dB. Añadido `-Wall -Wuninitialized` a los
+    `build.sh` de `tests/refcomp` y `tests/refdsp`.
+  - El alias VST2 `main` (que el host prueba como respaldo) **no se puede escribir en C++**: se
+    crea con `asm(".globl main\n.set main, VSTPluginMain")` y se comprueba con `nm -D`.
+
 - **fm3 HECHO — la GUI de un plugin VST3 dentro del Chirimbolo** (verificado en pantalla 05-dic):
   la vista la crea el **controller** (`createView(Vst::ViewType::kEditor)`), se declara X11
   (`isPlatformTypeSupported("X11EmbedWindowID")`), recibe nuestro `IPlugFrame` (`setFrame`) y se

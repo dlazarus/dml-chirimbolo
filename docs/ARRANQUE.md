@@ -8,15 +8,19 @@
  columna «id nativo») y **fm3 (GUI VST3 por X11 funcionando)**: editor de TDR Nova 830×598 y de
 EQ Curve Analyzer 688×344 incrustados, y mover un knob del plugin mueve la curva medida en vivo.
 
-**Se empieza por fm4 — la paridad de verdad**: extraer el DSP de `tests/refcomp` a
-`tests/refdsp/refcomp_dsp.h` (header-only) y envolverlo en `refcomp.clap` (ya existe) +
-**`refcomp.vst3`** (escribir un `GetPluginFactory` mínimo propio) + **`refcomp.lv2`** (con su
-`manifest.ttl`, si no lilv no lo ve) + **`refcomp.vst.so`** (VST2, fm5). Y el script que pasa a
-ser la **verdad de campo de m9**: `tests/format_parity.sh` + `tests/golden.json`, estilo
-`harness/level_parity.sh` → `PARIDAD OK n/total`, con lecturas esperadas iguales en todos los
-formatos (τ leída 21/103 ms ±2 con knobs 20/100; band10 55/177 ±10; GR 7,32 dB a 0 dBFS; EQ plana
-±0,2 dB). Después fm5 (cerrar VST2) → fm6/fm7 (LV2 con lilv). Criterios de aceptación: `docs/PLAN.md`
-→ «Plan vigente — m9 formatos» (fm0…fm3 marcados HECHOS, con las trampas del ABI y los crashes).
+**Se empezó por fm4 y YA ESTÁ (en tres formatos): `./tests/format_parity.sh` → `PARIDAD OK
+48/48`**. Es la **verdad de campo de m9** (estilo `harness/level_parity.sh`): el mismo DSP
+(`tests/refdsp/refcomp_dsp.h`, header-only) envuelto en `refcomp.clap`, `refcomp.vst3` y
+`refcomp.vst.so`, con los números esperados en `tests/golden.json`. Mismas lecturas en los tres:
+τ 21/103 ms (knobs 20/100), band10 55/177, τ 41/203 con knobs 40/200 (el knob VIAJA), GR −7,26 dB,
+barrido −7,34 dB, THD −90,2 dB, EQ −0,03 dB. LV2 sale SKIP (sin sujeto/backend → fm6).
+
+**Siguiente paso: fm6 LV2.** `src/host/lv2_plugin.{h,cpp}` (bundle → instancia, puertos
+audio/control → `ParamInfo` normalizado, `connect_port` de todos, `run`, `activate/deactivate/
+cleanup`, sr y block por `LV2_Options_Interface`, latencia desde `lv2:latency`) + escribir
+`tests/refdsp/refcomp.lv2/manifest.ttl` (sin manifest lilv no lo ve) y meter `refcomp.lv2` en
+`tests/golden.json`. lilv ya está instalado en el equipo. Y cerrar fm5 (GUI VST2: editor X11 del
+sujeto + `audioMasterSizeWindow`). Criterios: `docs/PLAN.md` → «Plan vigente — m9 formatos».
 
 Pendiente suelto de fm3 (no bloquea fm4): **Chorus Pedal** (la «prueba fallida» del inventario) no
 se ha diagnosticado aún con la GUI ya operativa.
@@ -28,6 +32,10 @@ Antes de tocar nada, comprobar que lo ya hecho sigue en verde:
 ```bash
 cd ~/mygits/dml-chirimbolo && ./build.sh            # baja CLAP y las cabeceras VST3 si faltan
 ./build/dyncrit-test                                # -> "TODO OK" (17 checks)
+./tests/format_parity.sh                            # -> "PARIDAD OK 48/48"  (m9: los formatos)
+   # requiere jq; construye solos los sujetos de tests/refdsp/build.sh
+./build/chirimbolo-cli tests/refdsp/build/refcomp.vst.so   # sujeto VST2 propio
+./build/chirimbolo-cli tests/refdsp/build/refcomp.vst3     # sujeto VST3 propio (bundle)
 ./tests/refcomp/build.sh                            # patron con tau conocida
 CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
    # -> ataque~21 ms · release~103 ms (knobs 20/100, criterio tau por defecto)

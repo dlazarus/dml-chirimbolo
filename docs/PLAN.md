@@ -38,12 +38,12 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
-> **Estado (05-dic): fm0, fm1, fm2 y fm3 HECHOS.** **Siguiente = fm4**: DSP de referencia
-> multi-formato (`tests/refdsp/refcomp_dsp.h` header-only envuelto en `.clap`/`.vst3`/`.lv2`/
-> `.vst.so`) + **`tests/format_parity.sh` con `tests/golden.json`**, que pasa a ser la verdad de
-> campo de m9 (mismas lecturas en todos los formatos: τ 21/103 ms ±2, band10 55/177 ±10, GR 7,32
-> dB, EQ plana ±0,2 dB). Después fm5 (cerrar VST2 con un sujeto propio) y fm6/fm7 (LV2 con lilv +
-> manifest propio). Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
+> **Estado (05-dic): fm0, fm1, fm2, fm3 HECHOS y fm4 en verde con tres formatos.**
+> **`./tests/format_parity.sh` → `PARIDAD OK 48/48`** (verdad de campo de m9): el mismo DSP
+> (`tests/refdsp/refcomp_dsp.h`) envuelto en `.clap` + `.vst3` + `.vst.so` da las mismas lecturas.
+> **Siguiente = fm6: LV2** (`src/host/lv2_plugin.{h,cpp}` + `refcomp.lv2` con su `manifest.ttl`,
+> que es lo que falta para que la tabla tenga 4 formatos) y cerrar **fm5** (GUI VST2: editor X11
+> del sujeto + `audioMasterSizeWindow`; el audio VST2 ya está cerrado). Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
 > y el `dlerror` nuestros): `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen 10/10 (`dml1073` +
 > `refcomp`); TDR Nova da eq/sweep/transfer OK y `thd` es flaky; la GUI VST3 ya funciona (fm3).
 
@@ -262,7 +262,36 @@ plugin.
 reutilizando el reparenteo y el `requestedSize` ya resueltos para VST2. **Aceptación**: editor de
 un VST3 real dentro de la ventana, redimensiona, y mover un knob cambia la curva medida en vivo.
 
-### fm4 — DSP de referencia multi-formato + paridad — 1-2 sesiones
+### fm4 — DSP de referencia multi-formato + paridad — ✅ 05-dic-2026 (CLAP+VST3+VST2)
+**Verde: `./tests/format_parity.sh` → `PARIDAD OK 48/48`** (3 formatos × 8 pasadas; LV2 sale
+SKIP por pendiente de fm6). Estructura: un solo cuerpo de audio, cuatro envoltorios —
+`tests/refdsp/refcomp_dsp.h` (header-only, sacado de `tests/refcomp/refcomp.cpp`, que se queda
+solo con la capa CLAP) + `refcomp_vst3.cpp` + `refcomp_vst2.cpp`, con `tests/refdsp/build.sh`.
+
+Tabla medida (misma cifra en los tres formatos):
+
+| lectura | CLAP | VST3 | VST2 |
+|---|---|---|---|
+| τ ataque / release (knob 20/100) | 21 / 103 ms | 21 / 103 | 21 / 103 |
+| τ criterio ±10 % (band10) | 55 / 177 ms | 55 / 177 | 55 / 177 |
+| τ con knobs 40/200 (el knob viaja) | 41 / 203 ms | 41 / 203 | 41 / 203 |
+| release con makeup −6 dB | 103 ms | 103 | 103 |
+| Transferencia a 0 dBFS (GR) | −7,26 dB | −7,26 | −7,26 |
+| Barrido a 1 kHz | −7,34 dB | −7,34 | −7,34 |
+| THD a 0 dBFS | −90,2 dB | −90,2 | −90,2 |
+| EQ a 1 kHz | −0,03 dB | −0,03 | −0,03 |
+
+Pagado en el refactor: una **local `gLin` que ocultaba el miembro** hacía arrancar el polo
+desde basura → ataque~2 ms / release~5 ms y −33 dB en vez de 21/103 y −7,3 dB. Añadido
+`-Wall -Wuninitialized` a `tests/refcomp/build.sh` y `tests/refdsp/build.sh` para que no
+vuelva a pasar en silencio. En el envoltorio VST3: `PClassInfo/2/W` con ctor → memset avisa
+(`-Wclass-memaccess`) y `BusInfo` en 3.7 no tiene `kSupportsSpeakerArrangement`; en 3.7 no
+existe `kInvalidClass` (es `kInvalidArgument`).
+
+Lo que queda de fm4 es lo de siempre: **`refcomp.lv2`** entra en la tabla cuando esté fm6.
+
+<details><summary>Enunciado original</summary>
+
 Extraer el DSP de `tests/refcomp` a `tests/refdsp/refcomp_dsp.h` (header-only) y envolverlo en
 `refcomp.clap` (ya existe) + **`refcomp.vst3`** + **`refcomp.lv2`** + **`refcomp.vst.so`**.
 La parte fina es escribir un `GetPluginFactory` mínimo propio.
@@ -271,11 +300,29 @@ formatos (τ leída 21/103 ms ±2 con knobs 20/100; band10 55/177 ±10; GR 7,32 
 EQ plana ±0,2 dB). Salida `PARIDAD OK n/total`, estilo `harness/level_parity.sh`.
 **Este script pasa a ser la verdad de campo de m9.**
 
-### fm5 — Cerrar el backend VST2 (1 sesión)
+</details>
+
+### fm5 — Cerrar el backend VST2 — 🟡 05-dic-2026 (audio cerrado, GUI pendiente)
+**Cerrado**: el backend VST2 ya no es código virgen — `tests/refdsp/refcomp_vst2.cpp` da su
+fila en la tabla de paridad (16/16 checks verdes), con knobs normalizados, nombres/etiquetas
+por dispatcher y `opGetParamDisplay` en unidades naturales. Pagado: el alias `main` no se
+puede escribir en C++ → `asm(".globl main\n.set main, VSTPluginMain")` (verificado con `nm -D`).
+
+**Pendiente**: editor X11 del sujeto (reparenteo + `audioMasterSizeWindow`) y un VST2 real de
+terceros. En este equipo no hay ningún `.vst.so` (Cockos/REAPER y Bitwig Studio 5 traen VST2
+propios, pero no son hospedables fuera de su DAW). Opciones: compilar un VST2 de terceros
+(p. ej. un effects/ de la SDK de Steinberg) o tirar de un instalador de plugin Windows con
+yabridge (fm8). Mientras no haya GUI VST2, el reparenteo VST2 queda probado solo por herencia
+de CLAP/VST3.
+
+<details><summary>Enunciado original</summary>
+
 Hoy el backend VST2 **no tiene ni un sujeto de pruebas** (verificado: no hay ningún `.vst.so`
 de terceros; los Rea* de Cockos no son hospedables). `tests/refvst2/`: AEffect con nuestro
 propio `vst2_abi.h`, params, `audioMasterSizeWindow` y editor X11 para probar el reparenteo,
 sobre `refdsp`. Aceptación: entra en la tabla de paridad y la GUI se reparentea.
+
+</details>
 
 ### fm6 — LV2 (1 sesión con lilv; 3-4 hand-rolled)
 `src/host/lv2_plugin.{h,cpp}`: bundle → instancia; puertos (audio/control, min/max/default,
@@ -633,9 +680,18 @@ yabridge). El exe original no arranca en wine y ni así mediría plugins Linux.
 
 ## Verdad de campo
 
-`./build.sh && ./build/chirimbolo ~/Apolo/plugin/neve1073-clap/build/neve1073.clap`
-y, desde m3, lanzar la GUI y comprobar interactividad. Nada de fiarse de la
-memoria para valores del plugin o de CLAP: mirar headers/fuentes.
+```bash
+./build.sh
+./build/dyncrit-test                        # -> TODO OK   (el metro)
+./tests/format_parity.sh                    # -> PARIDAD OK 48/48   (m9: los formatos)
+./build/chirimbolo ~/mygits/dml-1073/build/dml1073.clap      # GUI; el sujeta CLAP propio
+./build/chirimbolo tests/refdsp/build/refcomp.vst3           # (tambien .vst.so y refcomp.clap)
+for m in eq sweep thd transfer dyn; do CHIRIMBOLO_MEASURE=$m ./build/chirimbolo-cli <plugin>; done
+```
+
+Nada de fiarse de la memoria para valores del plugin o del formato: mirar headers/fuentes y
+medir. El sujeto `~/Apolo/plugin/neve1073-clap` quedó obsoleto (ahora `~/mygits/dml-1073`);
+NO usar `~/.vst3/Chorus Pedal.vst3` (prueba fallida).
 
 ## Cierre de sesión (ritual)
 
