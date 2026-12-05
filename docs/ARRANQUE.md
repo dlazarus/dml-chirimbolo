@@ -2,6 +2,14 @@
 
 ## 🔴 Empieza aquí (06-dic-2026 tarde: **m9 CERRADO con v0.3.0**; decidir siguiente hito)
 
+**Cierre de sesión 06-dic (estado exacto al colgar)**: `main` = `de8a278` empujado, tag
+`v0.3.0` + release en GitHub, árbol limpio, todo verificado en verde (ver «Cierre 06-dic» más
+abajo). Opciones para la sesión nueva, a elección del usuario: **(1) m11 extras** — null-test
+A/B, curva de gain reduction, CPU del process(), exportar CSV (`ideas-futuras.md`); **(2)**
+cerrar el criterio «plugin real» con `sudo pacman -S calf` o `artyfx` (preguntar antes);
+**(3)** fm8 yabridge — sigue aplazado, no tocar. Recomendado: 1. No hay CI en GitHub (decisión:
+local); `ci.yml` vive local oculto en `.gitignore`.
+
 **m9 FORMATOS está cerrado**: CLAP + VST2 + VST3 + LV2 con `PARIDAD OK 64/64`, GUIs en los
 cuatro (sondas `vst2-gui-probe` 14/14 y `lv2-gui-probe` 12/12 + fotos visuales), tag `v0.3.0`.
 Pendientes declarados: «plugin real de terceros» VST2/LV2 (instalar `calf`/`artyfx` pide
