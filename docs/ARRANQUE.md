@@ -27,15 +27,41 @@ números esperados en `tests/golden.json`. Mismas lecturas en los cuatro:
 barrido −7,34 dB, THD −90,2 dB, EQ −0,03 dB. En la GUI también verificado: chip `LV2` y
 expulsar el LV2 no tumba la app (el `LilvWorld` se fuga a propósito, nunca `dlclose`).
 
-**Siguiente paso: fm7 (UI LV2**: `lv2ui_descriptor` + `ui:X11UI`, con la maquinaria de XEmbed
-que ya existe por fm3/fm5; patrón de prueba = sonda headless tipo `vst2-gui-probe`). Después
-**fm8** (yabridge + cierre de m9: README, CHANGELOG v0.3.0, CI con `dyncrit-test` +
-`format_parity` + `vst2-gui-probe`).
+**fm7 CERRADO el 06-dic**: UI LV2 X11 del sujeto (`.so` aparte con `ui:binary`, `ui:parent`
+lleva el Window EN SI, `LV2UI_Resize`, idle ≥30 Hz, `write_function` en unidades desnudas,
+`port_event` por diff) y sonda `./build/lv2-gui-probe` → **`LV2 UI SONDA OK` (12/12)**, también
+sin nada en pantalla. PAGADO: lilv 0.28 exige UN SOLO `rdf:type` en el recurso de la UI
+(«Corrupt UI» si declaras `ui:UI` + `ui:X11UI`), `lilv_uis_get` pide `LilvIter*`, y la colección
+`LilvUIs` es DUEÑA de los `LilvUI` (copiar URI/binario antes de `lilv_uis_free`).
+
+**Siguiente paso: fm8** (Windows vía yabridge + cierre de m9: README, CHANGELOG v0.3.0, CI con
+`dyncrit-test` + `format_parity` + `vst2-gui-probe` + `lv2-gui-probe`). Suelto: fotos visuales
+en la app de la GUI VST2 y la UI LV2 (pedir CU), y los sujetos reales de terceros (sudo).
 
 **Ojo con los sujetos reales**: en este equipo NO hay ni un VST2 ni un LV2 de terceros
 (`/usr/lib/lv2` son solo los bundles de la especificación, sin `.so`; no hay `.vst.so`).
 Medir uno real pide instalar algo (`calf`, `artyfx`, `amsynth-lv2`… en `extra/`) y eso es `sudo`
 → **preguntar al usuario antes**. Criterios: `docs/PLAN.md` → «Plan vigente — m9 formatos».
+
+## Cierre 06-dic-2026 — resultados literales (GUIs VST2 y LV2 con sonda)
+
+```
+$ ./build.sh                              -> rc=0 (nuevos targets vst2-gui-probe, lv2-gui-probe)
+$ ./tests/refdsp/build.sh                 -> refcomp.vst.so con editor + refcomp.lv2/refcomp_ui.so
+$ ./build/vst2-gui-probe                  -> == VST2 GUI SONDA OK == (14/14; sin DISPLAY: aviso rc=0)
+$ ./build/lv2-gui-probe                   -> == LV2 UI SONDA OK == (12/12)
+$ ./build/dyncrit-test                    -> TODO OK
+$ ./tests/format_parity.sh                -> PARIDAD OK 64/64  (formatos medidos: 4)
+$ (cd tests/refdsp && ./build/lv2-smoke)  -> == LV2 SONDA OK   (rutas relativas: ejecutar DESDE tests/refdsp)
+$ CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refdsp/build/refcomp.lv2  -> RESULTADO: OK
+```
+
+Las dos sondas GUI son **sin nada en pantalla** (ventana padre NO mapeada + botones por
+XSendEvent, sin XTEST → no disparan el diálogo de «Escritorio remoto» de GNOME): valen como
+verdad de campo sin pedir permiso. Las FOTOS en la app (`./build/chirimbolo <sujeto.vst.so>` y
+`<sujeto.lv2>` con «mostrar GUI») siguen pendientes de que el usuario dé CU. FIX importante
+del día: `msAutomate` del host VST2 leía el valor en `value` (siempre 0) — el SDK 2.4 lo pasa
+en `opt`; y tickPoll ahora llama `guiIdle()` (effEditIdle / LV2 idle) cada 33 ms.
 
 ## Cierre 05-dic-2026 — resultados literales (para reanudar sin dudas)
 

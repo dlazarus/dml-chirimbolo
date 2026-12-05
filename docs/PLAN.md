@@ -38,11 +38,13 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
-> **Estado (06-dic): fm0, fm1, fm2, fm3, fm4, fm5 y fm6 HECHOS.**
+> **Estado (06-dic): fm0, fm1, fm2, fm3, fm4, fm5, fm6 y fm7 HECHOS.**
 > **`./tests/format_parity.sh` → `PARIDAD OK 64/64`** (verdad de campo de m9): el mismo DSP
 > (`tests/refdsp/refcomp_dsp.h`) envuelto en **CLAP + VST3 + VST2 + LV2** da las mismas lecturas.
-> **Siguiente**: **fm7** (UI LV2 por `lv2ui_descriptor`) y **fm8** (Windows vía yabridge +
-> cierre de m9). fm5 cerrado 06-dic con sonda: `./build/vst2-gui-probe` → `VST2 GUI SONDA OK`.
+> **Siguiente**: **fm8** (Windows vía yabridge + cierre de m9). Las GUIs de fm5/fm7 cerradas
+> con sondas automáticas: `./build/vst2-gui-probe` → `VST2 GUI SONDA OK` (14/14) y
+> `./build/lv2-gui-probe` → `LV2 UI SONDA OK` (12/12), ambas sin tocar el escritorio.
+> Suelto pendiente: fotos visuales en la app de las dos GUIs (pedir CU al usuario).
 > Suelto: **no hay sujeto real** (de terceros) ni para VST2 ni para LV2 en este equipo; probar
 > uno real pide `sudo` (`calf`, `artyfx`…) y hay que preguntarle al usuario. Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
 > y el `dlerror` nuestros): `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen 10/10 (`dml1073` +
@@ -392,10 +394,24 @@ y un LV2 real del sistema medido de punta a punta.
 
 </details>
 
-### fm7 — LV2 GUI (opcional, al final)
-`lv2ui_descriptor()` + tipo `ui:X11UI`, con ventana X11 hija nuestra dentro de un
-`GtkDrawingArea` como parent (la maquinaria ya existe por CLAP/VST2), features `ui:idle` y
-`LV2UI_Feature_WidgetParentWindow`. Si se atasca: **LV2 solo audio y decirlo en el README**.
+### fm7 — LV2 GUI — ✅ 06-dic-2026 (sonda `LV2 UI SONDA OK` 12/12)
+Hecho: UI X11 del sujeto (`lv2ui_descriptor`, tipo `ui:X11UI`) en `.so` APARTE dentro del
+bundle (`ui:binary`), descubierta por lilv (`lilv_plugin_get_uis` + `lilv_ui_is_supported`),
+incrustada como hija del XID del host y bombeada a ≥30 Hz desde tickPoll (`LV2UI_Idle_Interface`).
+Knob→plugin: `write_function` con float **desnudo** (unidades del manifest; clamp por rangos).
+Plugin→UI: `port_event` por diff de los floats conectados. La sonda `tests/lv2_gui_probe.cpp`
+lo verifica sin nada en pantalla (padre no mapeado + botones por `XSendEvent`).
+Lo que LV2 hace de otra manera (pagado y anotado, no adivinado):
+ - `ui:parent`: para `ui:X11UI` el Window del padre viaja **en `data` en sí** (no puntero a él),
+   y el `LV2UI_Widget` que devuelve la UI tampoco es puntero: es el Window ID del hijo.
+ - **Un solo `rdf:type`** para el recurso de la UI: lilv 0.28 dice «Corrupt UI» si declara
+   `a ui:UI , ui:X11UI` a la vez. Basta `a ui:X11UI` (ya es subclase de `ui:UI`).
+ - `lilv_uis_get` pide `LilvIter*` (la misma trampa de fm6) y **la colección es dueña de los
+   `LilvUI`**: hay que copiar URI/binario ANTES de `lilv_uis_free` (segfault cazado con gdb).
+ - El `.so` del UI, como el del plugin: `keepLibraryLoaded`, nunca `dlclose`.
+
+Queda del formato: State/presets sigue sin implementar (igual que fm6), y la foto visual en la
+app real (pendiente de CU).
 
 ### fm8 — Windows vía yabridge (bonus, 1 sesión) y cierre
 yabridge 5.x expone VST2/VST3/CLAP de Windows como **VST3/LV2/CLAP nativos** (verificado en
@@ -709,12 +725,13 @@ top-level que en VST2).
 
 - [ ] **m9 fase 2 — FORMATOS (🔴 PRIORIDAD 1, abierta 02-dic)** — desglosado arriba en
   **«Plan vigente — m9 formatos»** con sub-hitos fm0…fm8 y criterios de aceptación.
-  **Hechos (05/06-dic): fm0, fm1, fm2, fm3, fm4, fm5 y fm6** → `./tests/format_parity.sh`
+  **Hechos (05/06-dic): fm0, fm1, fm2, fm3, fm4, fm5, fm6 y fm7** → `./tests/format_parity.sh`
   cierra la mesa: **`PARIDAD OK 64/64` con CLAP + VST3 + VST2 + LV2** (mismo DSP, tres
-  sistemas de unidades) y `./build/vst2-gui-probe` → `VST2 GUI SONDA OK` (GUI VST2).
-  **Quedan**: fm7 (UI LV2
-  por `lv2ui_descriptor`), fm8 (yabridge + cierre: README, METODOLOGIA/DECISIONES, CHANGELOG
-  v0.3.0, CI con `dyncrit-test` + `format_parity`) y el criterio «plugin real de terceros» para
+  sistemas de unidades), `./build/vst2-gui-probe` → `VST2 GUI SONDA OK` (GUI VST2) y
+  `./build/lv2-gui-probe` → `LV2 UI SONDA OK` (UI LV2 X11).
+  **Quedan**: fm8 (yabridge + cierre: README, METODOLOGIA/DECISIONES, CHANGELOG
+  v0.3.0, CI con `dyncrit-test` + `format_parity` + las dos sondas GUI) y el criterio «plugin
+  real de terceros» para
   VST2/LV2, que pide instalar algo (`calf`, `artyfx`…) → **decisión del usuario**.
 - [ ] **m11 fase 2 (secundaria)** — null-test A/B, espectrograma 2D, CPU, panel de params
   nativo, curva de gain reduction, exportar CSV (ver `ideas-futuras.md`).
