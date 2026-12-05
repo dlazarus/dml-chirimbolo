@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# AppRun — punto de entrada del AppImage de Chirimbolo.
+# Pone las bibliotecas y recursos empaquetados por delante de los del sistema.
+HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export GSETTINGS_SCHEMA_DIR="$HERE/usr/share/glib-2.0/schemas"
+# Caché de cargadores gdk-pixbuf (para iconos PNG/SVG del tema GTK)
+_pb_cache="$(ls "$HERE"/usr/lib/gdk-pixbuf-2.0/*/loaders.cache 2>/dev/null | head -1)"
+[ -n "$_pb_cache" ] && export GDK_PIXBUF_MODULE_FILE="$_pb_cache"
+# Temas (Adwaita empaquetado) e iconos hicolor
+export XDG_DATA_DIRS="$HERE/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+
+# `./Chirimbolo.AppImage --cli ...` ejecuta el CLI de verificación en vez de la GUI
+if [ "${1:-}" = "--cli" ]; then
+  shift
+  exec "$HERE/usr/bin/chirimbolo-cli" "$@"
+fi
+exec "$HERE/usr/bin/chirimbolo" "$@"

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DML Chirimbolo
+Comment=Medidor de plugins de audio (CLAP, VST2, VST3, LV2) sin DAW
+Exec=chirimbolo %U
+Icon=chirimbolo
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=plugin;audio;vst;clap;lv2;medidor;curvas;
