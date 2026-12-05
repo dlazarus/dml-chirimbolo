@@ -4,10 +4,12 @@
 FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
+# librsvg2-common (NO librsvg2-2): es el paquete que trae libpixbufloader-svg.so,
+# el cargador de SVG de gdk-pixbuf; sin él, GTK no dibuja los iconos del tema.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates git cmake make g++ gcc pkg-config \
       libgtk-3-dev libfftw3-dev liblilv-dev libx11-dev libglib2.0-bin \
-      librsvg2-2 \
+      librsvg2-common \
       patchelf squashfs-tools file wget \
     && rm -rf /var/lib/apt/lists/*
 
