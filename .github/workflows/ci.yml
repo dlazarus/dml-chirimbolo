@@ -1,0 +1,54 @@
+# CI del Chirimbolo — la verdad de campo en verde en cada push.
+# Los pasos son LOS MISMOS comandos que docs/ARRANQUE.md manda comprobar a mano:
+#   build.sh -> dyncrit-test -> format_parity.sh -> las dos sondas GUI (con Xvfb).
+# Las sondas GUI VST2/LV2 no mapean ninguna ventana y usan XSendEvent (no XTEST), así que
+# corren en un Xvfb pelado sin gestor de ventanas; sin DISPLAY salen con rc=0 y aviso, así
+# que si Xvfb faltara la CI simplemente no las ejercitaría (no daría falso verde silencioso:
+# lo diría el aviso en el log).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config git jq \
+            libgtk-3-dev libfftw3-dev libx11-dev \
+            lv2-dev liblilv-dev \
+            xvfb
+
+      - name: Compilar (baja cabeceras CLAP y VST3 si faltan)
+        run: ./build.sh && ./tests/refdsp/build.sh
+
+      - name: Batería del estimador ataque/release
+        run: ./build/dyncrit-test          # -> TODO OK
+
+      - name: Paridad de formatos (verdad de campo de m9)
+        run: ./tests/format_parity.sh      # -> PARIDAD OK 64/64
+
+      - name: Sonda del editor VST2 por X11 (fm5)
+        run: xvfb-run -a ./build/vst2-gui-probe   # -> VST2 GUI SONDA OK
+
+      - name: Sonda de la UI LV2 X11 (fm7)
+        run: xvfb-run -a ./build/lv2-gui-probe   # -> LV2 UI SONDA OK
+
+      - name: Sonda lilv del bundle LV2 (fm6)
+        run: cd tests/refdsp && ./build/lv2-smoke  # rutas relativas: desde tests/refdsp
+
+      - name: Regresión CLAP (5 modos sobre el sujeto de referencia)
+        run: |
+          for m in eq sweep thd transfer dyn; do
+            CHIRIMBOLO_MEASURE=$m timeout 120 ./build/chirimbolo-cli \
+              tests/refdsp/build/refcomp.clap | grep -q "RESULTADO: OK" \
+              || { echo "FALLO modo $m"; exit 1; }
+          done
+          echo "5 modos CLAP: RESULTADO: OK"

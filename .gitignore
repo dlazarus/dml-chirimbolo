@@ -5,6 +5,8 @@ compile_commands.json
 # SDKs: build.sh clona las cabeceras CLAP si faltan
 third_party/
 
-# CI en LOCAL por decisión del usuario (06-dic): el workflow (escrito y probado) queda aquí.
-# Reactivar: borrar esta línea + dar al token el scope «workflow» (o subirlo a mano desde la web).
-.github/
+# (11-dic) CI REACTIVADA: se sube .github/ a GitHub Actions (workflow appimage.yml + ci.yml).
+# El token necesita el scope «workflow» para poder PUSHAR ficheros de workflow.
+
+# AppImage (m10): artefactos generados con make-appimage.sh
+dist/

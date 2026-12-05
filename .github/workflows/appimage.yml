@@ -1,0 +1,59 @@
+# AppImage del Chirimbolo (hito m10).
+# Compila DENTRO de ubuntu:22.04 vía Docker (glibc 2.35) para que el AppImage
+# funcione en Ubuntu 22.04/24.04, Debian 12+, Fedora 36+, Mint 21+. El runner de
+# GitHub es Ubuntu 24.04 (glibc 2.39): por eso se compila en el contenedor, no
+# directamente en el runner. Reusa packaging/appimage/ (mismo Dockerfile y
+# inside.sh que la vía local con Docker).
+#
+# Disparos:
+#   - Al publicar una release -> adjunta el AppImage a ESA release, automático.
+#   - Botón "Run workflow" (Actions -> AppImage -> Run workflow) -> adjunta a la
+#     ÚLTIMA release. Sirve para la v0.3.0, que ya existe sin asset.
+name: AppImage
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construir AppImage (ubuntu:22.04 en Docker)
+        run: |
+          mkdir -p dist
+          docker build -t chirimbolo-appimage packaging/appimage
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out chirimbolo-appimage
+          sha256sum dist/*.AppImage | tee dist/SHA256SUMS
+
+      # Automatico: al publicar una release, el asset va a ESA release.
+      - name: Adjuntar a la release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.AppImage
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Manual: "Run workflow" -> adjunta a la ultima release (para la v0.3.0).
+      - name: Adjuntar a la ultima release (disparo manual)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=$(gh release list --limit 1 | awk '{print $1}')
+          echo "Adjuntando a la release $TAG"
+          gh release upload "$TAG" dist/*.AppImage dist/SHA256SUMS --clobber
+
+      - name: Copia descargable del artefacto (siempre)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chirimbolo-appimage
+          path: dist/
+          if-no-files-found: error
