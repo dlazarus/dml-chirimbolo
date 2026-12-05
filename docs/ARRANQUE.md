@@ -88,8 +88,10 @@ editor y que `resizeView` reencaja la ventana. Éxito = el editor aparece dentro
 la curva sigue midiéndose con la GUI abierta (lo que ya se logró con VST3 en fm3). Ojo: `dyn` con
 plugins reales inestables (TDR Nova) no entra en la batería; y si algo se cuelga, `timeout`.
 
-Pendiente suelto de fm3 (no bloquea nada): **Chorus Pedal** (la «prueba fallida» del inventario) no
-se ha diagnosticado aún con la GUI ya operativa.
+Pendiente suelto de fm3 (no bloquea nada): **Chorus Pedal** — **resuelto headless el 06-dic**:
+`vst3-smoke` OK, los 5 modos `RESULTADO: OK` y `gui x11: sí (embebible)`. La «prueba fallida»
+del inventario era del crash viejo (doble `dlerror`/`dlclose`, arreglado en fm2); solo falta la
+foto de su GUI dentro de la app (CU).
 
 **No volver a meter `dlclose()` en los backends** (fm2): ver «Otro crash, ESTE nuestro» abajo.
 
