@@ -4,7 +4,17 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
-### Formatos (m9 en curso — fm0…fm4 cerrados, fm5 a medias; siguiente fm6 LV2)
+### Formatos (m9 en curso — fm0…fm4 y fm6 cerrados, fm5 a medias; siguiente fm5-GUI/fm7)
+- **fm6 — LV2 sobre lilv (05-dic)**: `src/host/lv2_plugin.{h,cpp}` + sujeto propio
+  (`tests/refdsp/refcomp_lv2.cpp` con su `manifest.ttl`) + sonda `lv2-smoke`. La tabla de
+  paridad pasa a **4 formatos y `PARIDAD OK 64/64`**, y en la GUI el chip dice `LV2` y expulsar
+  no tumba la app. Tercer sistema de unidades: los puertos de control llevan el **número
+  desnudo** en las unidades del manifest (ms/dB/ratio), ni normalizado ni `clap_id`.
+  Pagado: la URI del bundle necesita `/` final; `run()` procesa siempre desde la cabecera de lo
+  conectado (el último bloque corto escribía fuera del buffer → heap roto); lilv 0.28 no tiene
+  `lilv_plugins_get_by_index` (iterador); `lilv_world_free()` hace `dlclose` → el mundo se FUGA
+  (`keepLibraryLoaded`); y `reset()` no puede devolver los knobs al default, que borraba el
+  knob recién encolado y el check `dyn40` leía los defaults.
 - **fm4 — PARIDAD de formatos (05-dic)**: `./tests/format_parity.sh` + `tests/golden.json` pasan a
   ser **la verdad de campo de m9** → **`PARIDAD OK 48/48`**. El mismo DSP de referencia
   (`tests/refdsp/refcomp_dsp.h`, header-only) envuelto en **CLAP, VST3 y VST2** da lecturas

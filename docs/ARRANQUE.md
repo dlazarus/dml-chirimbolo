@@ -8,19 +8,24 @@
  columna «id nativo») y **fm3 (GUI VST3 por X11 funcionando)**: editor de TDR Nova 830×598 y de
 EQ Curve Analyzer 688×344 incrustados, y mover un knob del plugin mueve la curva medida en vivo.
 
-**Se empezó por fm4 y YA ESTÁ (en tres formatos): `./tests/format_parity.sh` → `PARIDAD OK
-48/48`**. Es la **verdad de campo de m9** (estilo `harness/level_parity.sh`): el mismo DSP
-(`tests/refdsp/refcomp_dsp.h`, header-only) envuelto en `refcomp.clap`, `refcomp.vst3` y
-`refcomp.vst.so`, con los números esperados en `tests/golden.json`. Mismas lecturas en los tres:
+**fm4 y fm6 cerrados el mismo día: `./tests/format_parity.sh` → `PARIDAD OK 64/64`**. Es la **verdad de campo de m9** (estilo `harness/level_parity.sh`): el mismo DSP
+(`tests/refdsp/refcomp_dsp.h`, header-only) envuelto en `refcomp.clap`, `refcomp.vst3`,
+`refcomp.vst.so` y **`refcomp.lv2`** (bundle con `manifest.ttl`, backend sobre lilv), con los
+números esperados en `tests/golden.json`. Mismas lecturas en los cuatro:
 τ 21/103 ms (knobs 20/100), band10 55/177, τ 41/203 con knobs 40/200 (el knob VIAJA), GR −7,26 dB,
-barrido −7,34 dB, THD −90,2 dB, EQ −0,03 dB. LV2 sale SKIP (sin sujeto/backend → fm6).
+barrido −7,34 dB, THD −90,2 dB, EQ −0,03 dB. En la GUI también verificado: chip `LV2` y
+expulsar el LV2 no tumba la app (el `LilvWorld` se fuga a propósito, nunca `dlclose`).
 
-**Siguiente paso: fm6 LV2.** `src/host/lv2_plugin.{h,cpp}` (bundle → instancia, puertos
-audio/control → `ParamInfo` normalizado, `connect_port` de todos, `run`, `activate/deactivate/
-cleanup`, sr y block por `LV2_Options_Interface`, latencia desde `lv2:latency`) + escribir
-`tests/refdsp/refcomp.lv2/manifest.ttl` (sin manifest lilv no lo ve) y meter `refcomp.lv2` en
-`tests/golden.json`. lilv ya está instalado en el equipo. Y cerrar fm5 (GUI VST2: editor X11 del
-sujeto + `audioMasterSizeWindow`). Criterios: `docs/PLAN.md` → «Plan vigente — m9 formatos».
+**Siguiente paso: cerrar fm5 (GUI VST2)** — el audio VST2 ya está cerrado; falta el editor
+X11 del sujeto (`effEditOpen` con nuestro XID + `audioMasterSizeWindow` + reparenteo) para
+ejercitar el reparenteo VST2 con algo propio. Después **fm7 (UI LV2**: `lv2ui_descriptor` +
+`ui:X11UI`, con la maquinaria de XEmbed que ya existe) y **fm8** (yabridge + cierre de m9:
+README, CHANGELOG v0.3.0, CI con `dyncrit-test` + `format_parity`).
+
+**Ojo con los sujetos reales**: en este equipo NO hay ni un VST2 ni un LV2 de terceros
+(`/usr/lib/lv2` son solo los bundles de la especificación, sin `.so`; no hay `.vst.so`).
+Medir uno real pide instalar algo (`calf`, `artyfx`, `amsynth-lv2`… en `extra/`) y eso es `sudo`
+→ **preguntar al usuario antes**. Criterios: `docs/PLAN.md` → «Plan vigente — m9 formatos».
 
 Pendiente suelto de fm3 (no bloquea fm4): **Chorus Pedal** (la «prueba fallida» del inventario) no
 se ha diagnosticado aún con la GUI ya operativa.
@@ -32,10 +37,12 @@ Antes de tocar nada, comprobar que lo ya hecho sigue en verde:
 ```bash
 cd ~/mygits/dml-chirimbolo && ./build.sh            # baja CLAP y las cabeceras VST3 si faltan
 ./build/dyncrit-test                                # -> "TODO OK" (17 checks)
-./tests/format_parity.sh                            # -> "PARIDAD OK 48/48"  (m9: los formatos)
+./tests/format_parity.sh                            # -> "PARIDAD OK 64/64"  (m9: 4 formatos)
    # requiere jq; construye solos los sujetos de tests/refdsp/build.sh
 ./build/chirimbolo-cli tests/refdsp/build/refcomp.vst.so   # sujeto VST2 propio
 ./build/chirimbolo-cli tests/refdsp/build/refcomp.vst3     # sujeto VST3 propio (bundle)
+./build/chirimbolo-cli tests/refdsp/build/refcomp.lv2      # sujeto LV2 (la CARPETA, no el .so)
+./tests/refdsp/build/lv2-smoke                             # sonda lilv -> "LV2 SONDA OK"
 ./tests/refcomp/build.sh                            # patron con tau conocida
 CHIRIMBOLO_MEASURE=dyn ./build/chirimbolo-cli tests/refcomp/build/refcomp.clap
    # -> ataque~21 ms · release~103 ms (knobs 20/100, criterio tau por defecto)

@@ -38,12 +38,13 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
-> **Estado (05-dic): fm0, fm1, fm2, fm3 HECHOS y fm4 en verde con tres formatos.**
-> **`./tests/format_parity.sh` → `PARIDAD OK 48/48`** (verdad de campo de m9): el mismo DSP
-> (`tests/refdsp/refcomp_dsp.h`) envuelto en `.clap` + `.vst3` + `.vst.so` da las mismas lecturas.
-> **Siguiente = fm6: LV2** (`src/host/lv2_plugin.{h,cpp}` + `refcomp.lv2` con su `manifest.ttl`,
-> que es lo que falta para que la tabla tenga 4 formatos) y cerrar **fm5** (GUI VST2: editor X11
-> del sujeto + `audioMasterSizeWindow`; el audio VST2 ya está cerrado). Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
+> **Estado (05-dic): fm0, fm1, fm2, fm3, fm4 y fm6 HECHOS.**
+> **`./tests/format_parity.sh` → `PARIDAD OK 64/64`** (verdad de campo de m9): el mismo DSP
+> (`tests/refdsp/refcomp_dsp.h`) envuelto en **CLAP + VST3 + VST2 + LV2** da las mismas lecturas.
+> **Siguiente**: cerrar **fm5** (GUI VST2: editor X11 del sujeto + `audioMasterSizeWindow`),
+> **fm7** (UI LV2 por `lv2ui_descriptor`) y **fm8** (Windows vía yabridge + cierre de m9).
+> Suelto: **no hay sujeto real** (de terceros) ni para VST2 ni para LV2 en este equipo; probar
+> uno real pide `sudo` (`calf`, `artyfx`…) y hay que preguntarle al usuario. Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
 > y el `dlerror` nuestros): `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen 10/10 (`dml1073` +
 > `refcomp`); TDR Nova da eq/sweep/transfer OK y `thd` es flaky; la GUI VST3 ya funciona (fm3).
 
@@ -288,7 +289,8 @@ vuelva a pasar en silencio. En el envoltorio VST3: `PClassInfo/2/W` con ctor →
 (`-Wclass-memaccess`) y `BusInfo` en 3.7 no tiene `kSupportsSpeakerArrangement`; en 3.7 no
 existe `kInvalidClass` (es `kInvalidArgument`).
 
-Lo que queda de fm4 es lo de siempre: **`refcomp.lv2`** entra en la tabla cuando esté fm6.
+La fila LV2 se añadió el mismo día en fm6: la tabla ya tiene **cuatro formatos y 64 checks**
+(`PARIDAD OK 64/64`).
 
 <details><summary>Enunciado original</summary>
 
@@ -324,7 +326,57 @@ sobre `refdsp`. Aceptación: entra en la tabla de paridad y la GUI se reparentea
 
 </details>
 
-### fm6 — LV2 (1 sesión con lilv; 3-4 hand-rolled)
+### fm6 — LV2 con lilv — **HECHO (05-dic)**, menos el «LV2 real de terceros»
+**Verde: `./tests/format_parity.sh` → `PARIDAD OK 64/64` con los CUATRO formatos** (la fila LV2
+entra con las mismas cifras: τ 21/103, band10 55/177, τ 41/203 con knobs 40/200, GR −7,26 dB,
+barrido −7,34 dB, THD −90,2 dB, EQ −0,03 dB). **Verificado también en la GUI** (05-dic,
+captura): chip `LV2`, barra `DML refcomp [LV2] · 2 in / 2 out · lat 0 · 6 params`, curva de
+impulso plana a 0 dB con la marcha corrida y **expulsar con el LV2 cargado no tumba la app**.
+
+Hecho: `src/host/lv2_plugin.{h,cpp}` (backend sobre lilv), `tests/refdsp/refcomp_lv2.cpp`,
+`tests/refdsp/manifest.ttl` y la sonda `tests/refdsp/lv2_smoke.cpp` (`LV2 SONDA OK`). CMake:
+`pkg_check_modules(LILV lilv-0)` → `CHIRIMBOLO_HAVE_LV2` (sin lilv el backend se apaga, como el
+VST3 sin SDK). El navegador de la app acepta ahora carpetas `.lv2` (botón «Carpeta VST3/LV2…»).
+
+Lo que LV2 hace de otra manera (pagado y anotado, no adivinado):
+ - **El manifest ES el discovery**: no hay factory que enumerar. Bundle = carpeta `*.lv2` con
+   `manifest.ttl` + `.so`, y la URI del bundle tiene que **terminar en `/`** o lilv no lo ve.
+ - **Los knobs son PUERTOS** (`ControlPort`) y el número que viaja es **desnudo, en las unidades
+   del manifest** (ms/dB/ratio): el tercer idioma junto al normalizado 0..1 de VST2/VST3 y al
+   `clap_id` de CLAP. Los min/max/default salen del manifest
+   (`lilv_plugin_get_port_ranges_float`, de golpe). El **id nativo** que imprime la tabla es el
+   `lv2:symbol` (`threshold`, `attack`…).
+ - `run()` procesa **siempre desde la cabecera** de los buffers conectados: no hay «sigue donde
+   quedaste». Conexión estable + copiar los bloques (como en VST2). **Error pagado**: pasar el
+   bloque entero cuando el stream no es múltiple del bloque escribe fuera del buffer y corrompe
+   el heap (SIGSEGV dentro del `run()` del plugin, «free(): invalid size»).
+ - El **sample rate se fija en `instantiate()`**: cambiarlo obliga a reinstanciar (no existe el
+   `activate(sr)` de otros formatos).
+ - Hay **puertos de control de SALIDA** (medidores): añadido un `gain_db` al sujeto; no se
+   exponen como params.
+ - lilv 0.28 **no** tiene `lilv_plugins_get_by_index`: se recorre con
+   `lilv_plugins_begin/next/get/is_end`.
+ - **El `LilvWorld` se FUGA a propósito** (`keepLibraryLoaded((void*)world)`):
+   `lilv_world_free()` hace `dlclose` de las librerías que abrió, que es justo el crash que ya
+   pagamos en fm2 al expulsar TDR Nova. Verificado: expulsar el LV2 no peta.
+ - **Trampa de la paridad**: el motor llama a `reset()` en medio de la medida; si `reset()`
+   devuelve los knobs al default (como sugiere el `activate()` de LV2), el knob que el host
+   acaba de encolar **se borra** y la medida sale con los defaults → el check `dyn40` leía
+   21/103 en vez de 41/203. `reset()` = estado interno, NUNCA parámetros.
+
+**Lo que NO se pudo cumplir**: «un LV2 real del sistema medido de punta a punta». No hay ni un
+plugin LV2 de terceros en este equipo (verificado: `/usr/lib/lv2` tiene 25 bundles y **ningún
+`.so`** — son los bundles de la especificación: atom, core, ui, units…; `~/.lv2` no existe).
+Candidatos en `extra/` (verificado con `pacman -Ss`): `calf`, `artyfx`, `amsynth-lv2`,
+`blop.lv2`, `bslizr`… Instalarlos pide `sudo` → **hay que pedirlo al usuario** (regla de no
+instalar sin consentimiento). `calf` es el que más variedad da (compresores/ecualizadores, con
+átomos); `artyfx` es el más ligero.
+
+Queda pendiente del formato: **UI LV2** (`lv2ui_descriptor`, fm7) y la interfaz **State**
+(`saveState/loadState` devuelven false).
+
+<details><summary>Enunciado original</summary>
+
 `src/host/lv2_plugin.{h,cpp}`: bundle → instancia; puertos (audio/control, min/max/default,
 log/entero) → `ParamInfo` normalizado; `connect_port` de todos; `lv2_run`;
 `lv2_activate/deactivate/cleanup`; sample rate y block length por `LV2_Options_Interface`;
@@ -332,6 +384,8 @@ latencia desde `lv2:latency`. **Escribir el `manifest.ttl` de `refcomp.lv2`** (s
 lilv no lo carga — ver fm0).
 **Aceptación**: `refcomp.lv2` en la tabla de paridad (necesita un manifest propio, ver fm0)
 y un LV2 real del sistema medido de punta a punta.
+
+</details>
 
 ### fm7 — LV2 GUI (opcional, al final)
 `lv2ui_descriptor()` + tipo `ui:X11UI`, con ventana X11 hija nuestra dentro de un
