@@ -1188,18 +1188,18 @@ static bool endsWithCI(const std::string &s, const char *suf) {
 
 static void openPluginDialog(GtkButton *, gpointer) {
   GtkWidget *dlg = gtk_file_chooser_dialog_new(
-      "Cargar plugin a medir  ·  archivo .clap/.so  (¿es un .vst3? pulsa «Carpeta VST3…»)",
+      "Cargar plugin a medir  ·  archivo .clap/.so  (¿es un .vst3 o un .lv2? pulsa «Carpeta VST3/LV2…»)",
       GTK_WINDOW(S.win), GTK_FILE_CHOOSER_ACTION_OPEN,
-      "_Cancelar", GTK_RESPONSE_CANCEL, "Carpeta _VST3…", RESP_FOLDER_MODE,
+      "_Cancelar", GTK_RESPONSE_CANCEL, "Carpeta _VST3/LV2…", RESP_FOLDER_MODE,
       "_Cargar", GTK_RESPONSE_ACCEPT, nullptr);
   gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
   // DOS MODOS (fm2): «Cargar» = ARCHIVO (.clap, .so de VST2, o el .so interno de un
-  // bundle si navegas dentro); «Carpeta VST3…» = el bundle .vst3 ENTERO, que es una
+  // bundle si navegas dentro); «Carpeta VST3/LV2…» = el bundle .vst3 ENTERO, que es una
   // carpeta: el backend resuelve solo su Contents/x86_64-linux/<x>.so
   // (resolveBinary en vst3_plugin.cpp; el factory detecta la terminación .vst3).
 
   // OJO: no hay filtro para «*.vst3» — un bundle .vst3 es una CARPETA y los patrones de
-  // GtkFileFilter solo casan con archivos. Para un VST3 se usa el botón «Carpeta VST3…».
+  // GtkFileFilter solo casan con archivos. Para un VST3 se usa el botón «Carpeta VST3/LV2…».
   struct { const char *name, *pat; } flt[] = {
     {"CLAP (*.clap)", "*.clap"},
     {"VST2 / shared (*.so)", "*.so"}, {"Todos los archivos", "*"},
@@ -1230,6 +1230,12 @@ static void openPluginDialog(GtkButton *, gpointer) {
   if (g_file_test(hv, G_FILE_TEST_IS_DIR)) vst3dir = hv;
   g_free(hv);
   char *cur = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(dlg));
+  if (vst3dir.empty()) {
+    char *hl = g_build_filename(g_get_home_dir(), ".lv2", nullptr);
+    if (g_file_test(hl, G_FILE_TEST_IS_DIR)) vst3dir = hl;
+    g_free(hl);
+  }
+  if (vst3dir.empty() && g_file_test("/usr/lib/lv2", G_FILE_TEST_IS_DIR)) vst3dir = "/usr/lib/lv2";
   if (vst3dir.empty() && cur) vst3dir = cur;
 
   int resp = gtk_dialog_run(GTK_DIALOG(dlg));
@@ -1238,7 +1244,7 @@ static void openPluginDialog(GtkButton *, gpointer) {
   if (resp == RESP_FOLDER_MODE) {
     if (cur) S.lastDir = cur;              // recordamos por dónde navegaba el usuario
     gtk_widget_destroy(dlg); dlg = nullptr;
-    chosen = pickFolder(vst3dir, "Elige la CARPETA del bundle VST3 (p. ej. «TDR Nova.vst3»)");
+    chosen = pickFolder(vst3dir, "Elige la CARPETA del bundle (VST3 «TDR Nova.vst3» o LV2 «calf.lv2»)");
     asFolder = true;
   } else if (resp == GTK_RESPONSE_ACCEPT) {
     char *name = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
@@ -1253,13 +1259,14 @@ static void openPluginDialog(GtkButton *, gpointer) {
 
   if (!asFolder) { loadPlugin(chosen); return; }
 
-  if (endsWithCI(chosen, ".vst3")) { loadPlugin(chosen); return; }
+  // Los formatos que son CARPETA: VST3 (.vst3) y LV2 (.lv2, el bundle con su manifest.ttl)
+  if (endsWithCI(chosen, ".vst3") || endsWithCI(chosen, ".lv2")) { loadPlugin(chosen); return; }
 
   // modo carpeta pero la carpeta no era un bundle: error CLARO en la barra (fm2)
   char msg[700];
   snprintf(msg, sizeof msg,
-           "«%s» no es un bundle .vst3. En «Carpeta VST3…» se elige la carpeta Nombre.vst3; "
-           "para un .clap o un .so usa el botón «Cargar».", chosen.c_str());
+           "«%s» no es un bundle de plugin. En «Carpeta VST3/LV2…» se elige la carpeta Nombre.vst3 "
+           "(VST3) o nombre.lv2 (LV2); para un .clap o un .so usa el botón «Cargar».", chosen.c_str());
   setStatusErr(msg);
   setBackendChip("sin backend", true);
   S.loaded = false;
