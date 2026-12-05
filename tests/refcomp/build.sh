@@ -10,7 +10,7 @@ if [ ! -f "$ROOT/third_party/clap-include/clap/entry.h" ]; then
   exit 1
 fi
 mkdir -p build
-g++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden \
+g++ -O2 -Wall -Wuninitialized -std=c++17 -shared -fPIC -fvisibility=hidden \
    -I "$ROOT/third_party/clap-include" \
    refcomp.cpp -o build/refcomp.clap
 echo "OK -> tests/refcomp/build/refcomp.clap"
