@@ -39,7 +39,9 @@ cp "$PKG/chirimbolo.png"     "$APPDIR/usr/share/icons/hicolor/512x512/apps/"
 # Se empaquetan GTK/Pango/Cairo/fftw/lilv etc.; se EXCLUYEN las que siempre
 # aporta el sistema destino y las que no deben duplicarse (X11/GL: los plugins
 # incrustados usan el Xlib del sistema; fontconfig: coherencia con las fuentes).
-EXCLUDE='^(ld-linux|linux-vdso|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so|libnsl\.so|libresolv\.so|libutil\.so|libanl\.so|libX|libdrm|libgbm|libEGL|libGL|libglapi|libwayland|libfontconfig|libfreetype|libdbus|libsystemd|libgnutls|libgpg-error|libgcrypt|libhogweed|libnettle|libunistring|libp11-kit|libtasn1|libidn2|libssl|libcrypto|libselinux|libmount|libblkid|libcap|libpcre2|libffi)'
+EXCLUDE='^(ld-linux|linux-vdso|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so|libnsl\.so|libresolv\.so|libutil\.so|libanl\.so|libX|libdrm|libgbm|libEGL|libGL|libglapi|libwayland|libfontconfig|libfreetype|libdbus|libsystemd|libgnutls|libgpg-error|libgcrypt|libhogweed|libnettle|libunistring|libp11-kit|libtasn1|libidn2|libssl|libcrypto|libcap)'
+# OJO: libselinux/libmount/libblkid/libpcre2/libffi SÍ se empaquetan (falló en Arch,
+# que no trae libselinux: glib/gtk los necesita vía gio->mount->selinux).
 
 bundle() {
   local queue=("$@") f path b
