@@ -34,8 +34,9 @@ $G -shared -fvisibility=hidden \
    -o build/refcomp.vst3/Contents/x86_64-linux/refcomp.so
 
 # --- VST2: un .so pelado (aqui *.vst.so, que es como se suele llamar) ---
+# -lX11: el editor del sujeto (fm5) abre su propia conexión X para crear la ventana hija
 $G -shared -fvisibility=hidden -I "$ROOT/src" \
-   refcomp_vst2.cpp -o build/refcomp.vst.so
+   refcomp_vst2.cpp -lX11 -o build/refcomp.vst.so
 
 # --- LV2: un BUNDLE (carpeta *.lv2) con manifest.ttl + el .so. Sin manifest, lilv no lo ve. ---
 if pkg-config --exists lv2 2>/dev/null || [ -d /usr/include/lv2/core ]; then

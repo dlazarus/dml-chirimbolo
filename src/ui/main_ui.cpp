@@ -1566,6 +1566,10 @@ static gboolean tickPoll(gpointer) {
   // (guiGetSize lo devuelve), asi que lo recogemos aqui por polling y reencajamos la
   // ventana — nunca llamamos a GTK desde la hebra del plugin.
   if (S.loaded && S.be && S.be->guiCreated()) {
+    // VST2: un host DECENTE llama a effEditIdle periodicamente (el editor bombea ahi sus
+    // eventos X11 y se redibuja; el plugin tambien puede pedirlo via audioMasterIdle/msIdle).
+    // En CLAP/VST3/LV2 guiIdle() es no-op. Nunca llamamos a GTK desde la hebra del plugin.
+    S.be->guiIdle();
     uint32_t w = 0, h = 0;
     if (S.be->guiGetSize(w, h) && (w != S.guiW || h != S.guiH)) {
       S.guiW = w; S.guiH = h;

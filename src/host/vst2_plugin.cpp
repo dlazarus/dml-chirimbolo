@@ -143,11 +143,15 @@ vst_iptr Vst2Plugin::master(vst_i32 op, vst_i32 index, vst_iptr value, void *ptr
       }
       return 0;
     case msAutomate: {
-      // el plugin notifica un cambio de parámetro (arrastre de un knob)
+      // el plugin notifica un cambio de parámetro (arrastre de un knob).
+      // El valor NORMALIZADO viaja en `opt` (float), NO en `value`: lo declara el
+      // aeffect.h oficial 2.4 — "audioMasterAutomate: [index]: index of parameter,
+      // [opt]: parameter value" (verificado contra el SDK 2.4 el 05-dic; leer `value`
+      // se llevaba siempre 0). `value` queda a 0 por la convención del SDK.
       std::lock_guard<std::mutex> g(mtx_);
       pending_.clear();                       // si automatiza, ignora nuestra cola
       paramBatchActive_ = false;
-      fromPlugin_.push_back({(uint32_t)index, (double)value});
+      fromPlugin_.push_back({(uint32_t)index, (double)opt});
       return 1;
     }
     case msBeginEdit: case msEndEdit: {
@@ -506,6 +510,12 @@ bool Vst2Plugin::guiAttachX11(uint64_t parentXid) {
     }
   }
   return guiOpen_;
+}
+
+bool Vst2Plugin::requestedSize(uint32_t &w, uint32_t &h) const {
+  // lo que el plugin pidio con audioMasterSizeWindow (0 si no pidio nunca)
+  w = reqW_; h = reqH_;
+  return reqW_ != 0 && reqH_ != 0;
 }
 
 bool Vst2Plugin::guiGetSize(uint32_t &w, uint32_t &h) const {

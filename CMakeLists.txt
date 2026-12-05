@@ -90,6 +90,12 @@ else()
   message(STATUS "Sin third_party/vst3-include: se omite el target vst3-smoke (./build.sh lo descarga)")
 endif()
 
+# --- sonda GUI VST2 (m9/fm5) ----------------------------------------------
+# Editor X11 del sujeto: reparenteo sobre un XID propio (sin mapear: nada en pantalla),
+# audioMasterSizeWindow y automate por `opt`. Sin DISPLAY sale con rc=0 y aviso.
+add_executable(vst2-gui-probe tests/vst2_gui_probe.cpp)
+target_link_libraries(vst2-gui-probe PRIVATE chirimbolo_core)
+
 if(PkgConfig_FOUND)
   pkg_check_modules(GTK3 gtk+-3.0)
   if(GTK3_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/main_ui.cpp)
