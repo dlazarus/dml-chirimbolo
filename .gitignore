@@ -4,3 +4,7 @@ compile_commands.json
 
 # SDKs: build.sh clona las cabeceras CLAP si faltan
 third_party/
+
+# CI workflow pendiente de empujar: el PAT sin scope «workflow» lo rechaza (06-dic).
+# Borrar esta línea cuando el token tenga el scope (el archivo ya está escrito localmente).
+.github/
