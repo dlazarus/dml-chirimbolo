@@ -1,0 +1,220 @@
+{
+  "sujeto": "DML refcomp — compresor de referencia con tau exacta (tests/refdsp/refcomp_dsp.h)",
+  "nota": [
+    "Un solo DSP envuelto en varios formatos (tests/refdsp/build.sh). Si los formatos dan las",
+    "mismas lecturas, lo probado es el HOST (buses, colas de parametros, activacion, unidades).",
+    "Los knobs se dan en UNIDADES NATURALES (ms/dB/ratio). Los formatos que hablan en",
+    "normalizado 0..1 (VST2, VST3) reciben (valor-min)/(max-min) con la tabla 'knobs' de aqui,",
+    "que es la MISMA tabla que refcomp_dsp.h. Si cambias los rangos alli, cambialos aqui."
+  ],
+  "knobs": {
+    "ataque": {
+      "i": 2,
+      "min": 0.2,
+      "max": 500
+    },
+    "release": {
+      "i": 3,
+      "min": 1,
+      "max": 2000
+    },
+    "makeup": {
+      "i": 5,
+      "min": -24,
+      "max": 24
+    }
+  },
+  "formatos": [
+    {
+      "id": "clap",
+      "ruta": "tests/refdsp/build/refcomp.clap",
+      "unidades": "nativas"
+    },
+    {
+      "id": "vst3",
+      "ruta": "tests/refdsp/build/refcomp.vst3",
+      "unidades": "normalizado"
+    },
+    {
+      "id": "vst2",
+      "ruta": "tests/refdsp/build/refcomp.vst.so",
+      "unidades": "normalizado"
+    },
+    {
+      "id": "lv2",
+      "ruta": "tests/refdsp/build/refcomp.lv2",
+      "unidades": "nativas",
+      "opcional": true
+    }
+  ],
+  "runs": [
+    {
+      "id": "eq",
+      "modo": "eq",
+      "checks": [
+        {
+          "nombre": "RESULTADO OK",
+          "espera": 1,
+          "tol": 0,
+          "extrae": "conta",
+          "grep": "RESULTADO: OK"
+        },
+        {
+          "nombre": "EQ plana a 1 kHz (el patron no filtra)",
+          "espera": -0.03,
+          "tol": 0.2,
+          "grep": "1000 Hz:",
+          "sed": "s/.*1000 Hz: ([-+0-9.]+) dB.*/\\1/"
+        }
+      ]
+    },
+    {
+      "id": "sweep",
+      "modo": "sweep",
+      "checks": [
+        {
+          "nombre": "RESULTADO OK",
+          "espera": 1,
+          "tol": 0,
+          "extrae": "conta",
+          "grep": "RESULTADO: OK"
+        },
+        {
+          "nombre": "barrido: GR leido a 0 dBFS",
+          "espera": -7.34,
+          "tol": 0.3,
+          "grep": "1000 Hz \\(medido",
+          "sed": "s/.*: ([-+0-9.]+) dB.*/\\1/"
+        }
+      ]
+    },
+    {
+      "id": "thd",
+      "modo": "thd",
+      "checks": [
+        {
+          "nombre": "RESULTADO OK",
+          "espera": 1,
+          "tol": 0,
+          "extrae": "conta",
+          "grep": "RESULTADO: OK"
+        },
+        {
+          "nombre": "THD en dB a 0 dBFS",
+          "espera": -90.2,
+          "tol": 3,
+          "grep": "\\[THD\\]",
+          "sed": "s/.*THD=[0-9.]+% \\(([-+0-9.]+) dB\\).*/\\1/"
+        }
+      ]
+    },
+    {
+      "id": "transfer",
+      "modo": "transfer",
+      "checks": [
+        {
+          "nombre": "RESULTADO OK",
+          "espera": 1,
+          "tol": 0,
+          "extrae": "conta",
+          "grep": "RESULTADO: OK"
+        },
+        {
+          "nombre": "transferencia: salida en 0 dBFS (GR)",
+          "espera": -7.26,
+          "tol": 0.3,
+          "grep": "^ *[+]0\\.0 ",
+          "sed": "s/^ *[+]0\\.0 +([-+0-9.]+).*/\\1/"
+        }
+      ]
+    },
+    {
+      "id": "dyn",
+      "modo": "dyn",
+      "checks": [
+        {
+          "nombre": "RESULTADO OK",
+          "espera": 1,
+          "tol": 0,
+          "extrae": "conta",
+          "grep": "RESULTADO: OK"
+        },
+        {
+          "nombre": "ataque leido (knob 20 ms, tau 63,2 %)",
+          "espera": 21,
+          "tol": 2,
+          "grep": "\\[DYN\\]",
+          "sed": "s/.*ataque~([0-9.]+) ms.*/\\1/"
+        },
+        {
+          "nombre": "release leido (knob 100 ms, tau 63,2 %)",
+          "espera": 103,
+          "tol": 2,
+          "grep": "\\[DYN\\]",
+          "sed": "s/.*release~([0-9.]+) ms.*/\\1/"
+        }
+      ]
+    },
+    {
+      "id": "dyn10",
+      "modo": "dyn",
+      "env": "CHIRIMBOLO_DYN_CRIT=band10",
+      "checks": [
+        {
+          "nombre": "ataque leido (knob 20 ms, criterio +-10 %)",
+          "espera": 55,
+          "tol": 10,
+          "grep": "\\[DYN\\]",
+          "sed": "s/.*ataque~([0-9.]+) ms.*/\\1/"
+        },
+        {
+          "nombre": "release leido (knob 100 ms, criterio +-10 %)",
+          "espera": 177,
+          "tol": 10,
+          "grep": "\\[DYN\\]",
+          "sed": "s/.*release~([0-9.]+) ms.*/\\1/"
+        }
+      ]
+    },
+    {
+      "id": "dyn40",
+      "modo": "dyn",
+      "knobs": {
+        "ataque": 40,
+        "release": 200
+      },
+      "checks": [
+        {
+          "nombre": "ataque leido (knob 40 ms) — el knob VIAJA por el formato",
+          "espera": 41,
+          "tol": 2,
+          "grep": "\\[DYN\\]",
+          "sed": "s/.*ataque~([0-9.]+) ms.*/\\1/"
+        },
+        {
+          "nombre": "release leido (knob 200 ms)",
+          "espera": 203,
+          "tol": 2,
+          "grep": "\\[DYN\\]",
+          "sed": "s/.*release~([0-9.]+) ms.*/\\1/"
+        }
+      ]
+    },
+    {
+      "id": "dynmakeup",
+      "modo": "dyn",
+      "checks": [
+        {
+          "nombre": "makeup -6 dB: el release sigue leyendo ~103 ms (el knob entra por el formato)",
+          "espera": 103,
+          "tol": 3,
+          "grep": "\\[DYN\\]",
+          "sed": "s/.*release~([0-9.]+) ms.*/\\1/"
+        }
+      ],
+      "knobs": {
+        "makeup": -6
+      }
+    }
+  ]
+}
