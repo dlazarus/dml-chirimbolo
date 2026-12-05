@@ -4,7 +4,32 @@ Formato tipo *Keep a Changelog*; versiones anotadas con tag `vX.Y.Z`.
 
 ## Unreleased
 
-### Formatos (m9 en curso — fm0…fm4 y fm6 cerrados, fm5 a medias; siguiente fm5-GUI/fm7)
+### Formatos (m9 en curso — fm0…fm7 cerrados; siguiente fm8: yabridge + cierre v0.3.0)
+- **fm7 — UI LV2 X11 (06-dic)**: la UI del sujeto es un `.so` APARTE en el bundle (`ui:binary`
+  en el manifest, `ui:ui` en el plugin), descubierta por lilv (`lilv_plugin_get_uis` +
+  `lilv_ui_is_supported`) y dlopenada por el backend; `ui:parent` pasa el XID del padre **en si**
+  (para `ui:X11UI` ni el parent ni el widget devuelto son punteros: son Window IDs), la UI
+  anuncia su tamaño con `LV2_UI__resize` y el host la bombea ≥30 Hz con `LV2UI_Idle_Interface`
+  (desde el mismo tickPoll del `effEditIdle` de VST2). Knob→plugin: `write_function` con float
+  **desnudo** (unidades del manifest, clamp por rangos); plugin→UI: `port_event` por diff.
+  Sonda `./build/lv2-gui-probe` → **`LV2 UI SONDA OK` (12/12)** sin nada en pantalla.
+  Pagado: lilv 0.28 declara **«Corrupt UI»** si el recurso de la UI lleva dos `rdf:type`
+  (`a ui:UI , ui:X11UI`) — basta `ui:X11UI`; `lilv_uis_get` pide `LilvIter*` (la trampa de fm6,
+  repetida) y la colección es **dueña** de los `LilvUI` (copiar URI/binario antes de
+  `lilv_uis_free`; segfault cazado con gdb).
+- **fm5 — editor X11 del sujeto VST2 (06-dic)**: `refcomp.vst.so` ya trae `fHasEditor` y un
+  editor X11 propio (ventana HIJA del XID que pasa el host; barras por knob; pide tamaño con
+  `audioMasterSizeWindow`; arrastrar → `audioMasterAutomate` + `beginEdit/endEdit`). Sonda
+  `./build/vst2-gui-probe` → **`VST2 GUI SONDA OK` (14/14)** sin tocar el escritorio: ventana
+  padre NO mapeada + botones por `XSendEvent` (sin XTEST: no mueve el ratón del usuario ni
+  dispara el diálogo de «Escritorio remoto» de GNOME).
+  - **FIX**: `audioMasterAutomate` lleva el valor normalizado en **`opt` (float)**, no en
+    `value` — lo declara el `aeffect.h` oficial 2.4; el host leía `value` y se llevaba siempre 0.
+  - El host ahora llama a `effEditIdle` cada 33 ms (tickPoll → `guiIdle()`): sin eso un editor
+    VST2 que bombee sus eventos en idle no se entera. `requestedSize()` estaba declarada y
+    muerta; definida.
+- **CI (06-dic)**: `.github/workflows/ci.yml` ejecuta `dyncrit-test`, `format_parity`, las dos
+  sondas GUI (bajo Xvfb), `lv2-smoke` y la regresión CLAP de 5 modos.
 - **fm6 — LV2 sobre lilv (05-dic)**: `src/host/lv2_plugin.{h,cpp}` + sujeto propio
   (`tests/refdsp/refcomp_lv2.cpp` con su `manifest.ttl`) + sonda `lv2-smoke`. La tabla de
   paridad pasa a **4 formatos y `PARIDAD OK 64/64`**, y en la GUI el chip dice `LV2` y expulsar
