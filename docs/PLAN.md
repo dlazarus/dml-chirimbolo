@@ -729,8 +729,9 @@ top-level que en VST2).
   cierra la mesa: **`PARIDAD OK 64/64` con CLAP + VST3 + VST2 + LV2** (mismo DSP, tres
   sistemas de unidades), `./build/vst2-gui-probe` → `VST2 GUI SONDA OK` (GUI VST2) y
   `./build/lv2-gui-probe` → `LV2 UI SONDA OK` (UI LV2 X11).
-  **Quedan**: fm8 (yabridge + cierre: README, METODOLOGIA/DECISIONES, CHANGELOG
-  v0.3.0, CI con `dyncrit-test` + `format_parity` + las dos sondas GUI) y el criterio «plugin
+  **Quedan**: fm8 (yabridge + cierre: README, METODOLOGIA/DECISIONES, CHANGELOG v0.3.0; la CI
+  ya está montada desde 06-dic: `.github/workflows/ci.yml` con `dyncrit-test` + `format_parity`
+  + las dos sondas GUI bajo Xvfb) y el criterio «plugin
   real de terceros» para
   VST2/LV2, que pide instalar algo (`calf`, `artyfx`…) → **decisión del usuario**.
 - [ ] **m11 fase 2 (secundaria)** — null-test A/B, espectrograma 2D, CPU, panel de params
