@@ -1,6 +1,7 @@
 @prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
 @prefix rdfs: <http://www.w3.org/2000/11/rdf-schema#> .
 @prefix doap: <http://usefulinc.com/ns/doap#> .
+@prefix ui:   <http://lv2plug.in/ns/extensions/ui#> .
 
 # manifest.ttl del sujeto de referencia (m9/fm6). Sin este fichero lilv NO ve el bundle:
 # en LV2 no hay factory que enumerar, el manifest ES el discovery. Los valores de
@@ -13,6 +14,7 @@
     rdfs:comment "Compresor de referencia con tau conocida (peak-hold + polo)" ;
     lv2:binary <refcomp.so> ;
     lv2:optionalFeature lv2:hardRTCapable ;
+    ui:ui <http://dml.labs/plugins/refcomp#ui> ;
     lv2:port [
         a lv2:AudioPort , lv2:InputPort ;
         lv2:index 0 ; lv2:symbol "in_l" ; lv2:name "In L"
@@ -54,3 +56,13 @@
         lv2:index 10 ; lv2:symbol "gain_db" ; lv2:name "Gain (dB)" ;
         lv2:minimum -100.0 ; lv2:maximum 24.0 ; lv2:default 0.0
     ] .
+
+# UI del sujeto (m9/fm7): .so APARTE (recomendacion de ui.meta.ttl) y clase ui:X11UI.
+# El host la descubre con lilv_plugin_get_uis y la incrusta como hija del XID que pasa por
+# el feature ui:parent (para X11UI ese Window viaja en data, en si, no como puntero).
+<http://dml.labs/plugins/refcomp#ui>
+    # OJO: UN SOLO rdf:type — lilv 0.28 rechaza el recurso («Corrupt UI») si el subject de la
+    # UI declara varios rdf:type. ui:X11UI ya es subclase de ui:UI (pagado 06-dic).
+    a ui:X11UI ;
+    ui:binary <refcomp_ui.so> ;
+    rdfs:label "DML refcomp UI (X11)" .

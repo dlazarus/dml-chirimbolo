@@ -38,11 +38,11 @@ Decisiones: `DECISIONES.md`. Especificación de mediciones: `METODOLOGIA.md`.
 
 ## Plan vigente — m9 formatos (🔴 PRIORIDAD 1, abierta 02-dic)
 
-> **Estado (05-dic): fm0, fm1, fm2, fm3, fm4 y fm6 HECHOS.**
+> **Estado (06-dic): fm0, fm1, fm2, fm3, fm4, fm5 y fm6 HECHOS.**
 > **`./tests/format_parity.sh` → `PARIDAD OK 64/64`** (verdad de campo de m9): el mismo DSP
 > (`tests/refdsp/refcomp_dsp.h`) envuelto en **CLAP + VST3 + VST2 + LV2** da las mismas lecturas.
-> **Siguiente**: cerrar **fm5** (GUI VST2: editor X11 del sujeto + `audioMasterSizeWindow`),
-> **fm7** (UI LV2 por `lv2ui_descriptor`) y **fm8** (Windows vía yabridge + cierre de m9).
+> **Siguiente**: **fm7** (UI LV2 por `lv2ui_descriptor`) y **fm8** (Windows vía yabridge +
+> cierre de m9). fm5 cerrado 06-dic con sonda: `./build/vst2-gui-probe` → `VST2 GUI SONDA OK`.
 > Suelto: **no hay sujeto real** (de terceros) ni para VST2 ni para LV2 en este equipo; probar
 > uno real pide `sudo` (`calf`, `artyfx`…) y hay que preguntarle al usuario. Comprobaciones de arranque y los hallazgos de crash (TDR Nova + el `dlclose`
 > y el `dlerror` nuestros): `docs/ARRANQUE.md`. Los 5 modos con CLAP siguen 10/10 (`dml1073` +
@@ -304,14 +304,19 @@ EQ plana ±0,2 dB). Salida `PARIDAD OK n/total`, estilo `harness/level_parity.sh
 
 </details>
 
-### fm5 — Cerrar el backend VST2 — 🟡 05-dic-2026 (audio cerrado, GUI pendiente)
+### fm5 — Cerrar el backend VST2 — ✅ 06-dic-2026 (audio en paridad + editor X11 con sonda)
 **Cerrado**: el backend VST2 ya no es código virgen — `tests/refdsp/refcomp_vst2.cpp` da su
 fila en la tabla de paridad (16/16 checks verdes), con knobs normalizados, nombres/etiquetas
 por dispatcher y `opGetParamDisplay` en unidades naturales. Pagado: el alias `main` no se
 puede escribir en C++ → `asm(".globl main\n.set main, VSTPluginMain")` (verificado con `nm -D`).
 
-**Pendiente**: editor X11 del sujeto (reparenteo + `audioMasterSizeWindow`) y un VST2 real de
-terceros. En este equipo no hay ningún `.vst.so` (Cockos/REAPER y Bitwig Studio 5 traen VST2
+**Hecho 06-dic (GUI)**: el sujeto tiene editor X11 propio (barras por knob; ventana HIJA del
+XID del host; pide tamaño con `audioMasterSizeWindow`; arrastrar → `audioMasterAutomate` con el
+valor en `opt` + `beginEdit/endEdit`). La sonda `tests/vst2_gui_probe.cpp`
+(`./build/vst2-gui-probe`) lo verifica **sin nada en pantalla**: 14/14 → `VST2 GUI SONDA OK`.
+Pagado: el host leía el automate en `value` (siempre 0 según el SDK 2.4; el valor viaja en
+`opt`); ahora tickPoll llama a `guiIdle()`/`effEditIdle` cada 33 ms; y `requestedSize()` estaba
+declarada y muerta — definida ya. **Pendiente**: un VST2 real de terceros. En este equipo no hay ningún `.vst.so` (Cockos/REAPER y Bitwig Studio 5 traen VST2
 propios, pero no son hospedables fuera de su DAW). Opciones: compilar un VST2 de terceros
 (p. ej. un effects/ de la SDK de Steinberg) o tirar de un instalador de plugin Windows con
 yabridge (fm8). Mientras no haya GUI VST2, el reparenteo VST2 queda probado solo por herencia
@@ -704,9 +709,10 @@ top-level que en VST2).
 
 - [ ] **m9 fase 2 — FORMATOS (🔴 PRIORIDAD 1, abierta 02-dic)** — desglosado arriba en
   **«Plan vigente — m9 formatos»** con sub-hitos fm0…fm8 y criterios de aceptación.
-  **Hechos (05-dic): fm0, fm1, fm2, fm3, fm4 y fm6** → `./tests/format_parity.sh` cierra la
-  mesa: **`PARIDAD OK 64/64` con CLAP + VST3 + VST2 + LV2** (mismo DSP, tres sistemas de
-  unidades). **Quedan**: fm5 (solo la GUI VST2: el audio ya entra en la paridad), fm7 (UI LV2
+  **Hechos (05/06-dic): fm0, fm1, fm2, fm3, fm4, fm5 y fm6** → `./tests/format_parity.sh`
+  cierra la mesa: **`PARIDAD OK 64/64` con CLAP + VST3 + VST2 + LV2** (mismo DSP, tres
+  sistemas de unidades) y `./build/vst2-gui-probe` → `VST2 GUI SONDA OK` (GUI VST2).
+  **Quedan**: fm7 (UI LV2
   por `lv2ui_descriptor`), fm8 (yabridge + cierre: README, METODOLOGIA/DECISIONES, CHANGELOG
   v0.3.0, CI con `dyncrit-test` + `format_parity`) y el criterio «plugin real de terceros» para
   VST2/LV2, que pide instalar algo (`calf`, `artyfx`…) → **decisión del usuario**.

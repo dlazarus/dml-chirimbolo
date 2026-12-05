@@ -30,6 +30,7 @@
 // structs *Impl internas), asi que este header arrastra lilv. Solo se incluye desde
 // backend_factory.cpp detras de CHIRIMBOLO_HAVE_LV2.
 #include <lilv/lilv.h>
+#include <lv2/ui/ui.h>
 
 namespace chirimbolo {
 
@@ -71,23 +72,40 @@ public:
   double getParam(uint32_t id) override;
   void   queueParam(uint32_t id, double value) override;
   std::string paramText(uint32_t id, double v) override;
-  std::vector<ParamEvent> drainPluginEvents() override { return {}; }
+  std::vector<ParamEvent> drainPluginEvents() override;
 
-  // GUI LV2 (lv2ui_descriptor) = fm7, pendiente
-  bool guiSupportsX11(bool floating = false) const override { (void)floating; return false; }
-  bool guiCreate(bool floating = false) override { (void)floating; return false; }
-  bool guiAttachX11(uint64_t parentWindowXid) override { (void)parentWindowXid; return false; }
-  bool guiGetSize(uint32_t &w, uint32_t &h) const override { (void)w; (void)h; return false; }
-  bool guiShow() override { return false; }
-  bool guiHide() override { return false; }
-  void guiDestroy() override {}
-  bool guiCreated() const override { return false; }
+  // --- GUI LV2 (fm7): lv2ui_descriptor + ui:X11UI -----------------------------
+  // La UI es un .so APARTE dentro del bundle (ui:binary en el manifest): la detecta lilv
+  // (lilv_plugin_get_uis + lilv_ui_is_supported) y la dlopeamos nosotros. Convenciones de
+  // ui.meta.ttl (verificadas 06-dic en /usr/lib/lv2/ui.lv2):
+  //  - el feature ui:parent lleva el X11 Window DEL PADRE COMO `data` en si (no puntero a el);
+  //  - el LV2UI_Widget que devuelve la UI tampoco es puntero: es el Window ID del hijo;
+  //  - el tamano se anuncia con el feature LV2_UI__resize (el host da callback) o lo leemos
+  //    del propio widget con XGetWindowAttributes;
+  //  - el host bombea UI con LV2UI_Idle_Interface (>=30 Hz: lo hace tickPoll via guiIdle);
+  //  - knob UI->plugin: write_function con FLOAT DESNUDO (unidades del manifest); plugin->UI:
+  //    port_event(format 0) cuando el valor conectado cambia.
+  bool guiSupportsX11(bool floating = false) const override;
+  bool guiCreate(bool floating = false) override;
+  bool guiAttachX11(uint64_t parentWindowXid) override;
+  bool guiGetSize(uint32_t &w, uint32_t &h) const override;
+  bool guiShow() override;
+  bool guiHide() override;
+  void guiDestroy() override;
+  bool guiCreated() const override { return uiInst_ != nullptr; }
+  void guiIdle() override;
 
 private:
   bool instantiateAt(double sr, std::string &err);
   void connectAllPorts();
   void refreshParams();
   const char *portSymbol(uint32_t portIndex) const;
+
+  // callbacks del UI (estaticos: el controller/handle somos nosotros)
+  static void uiWriteTramp(void *controller, uint32_t port_index,
+                           uint32_t buffer_size, uint32_t port_protocol, const void *buffer);
+  static int  uiResizeTramp(void *handle, int w, int h);
+  static unsigned uiSupportedFunc(const char *container_type, const char *ui_type);
 
   LilvWorld        *world_ = nullptr;
   const LilvPlugin *pl_    = nullptr;
@@ -116,6 +134,18 @@ private:
   uint32_t  maxFrames_ = 0, minFrames_ = 0;
   uint32_t  latency_ = 0;
   bool      active_ = false;
+
+  // --- GUI (fm7) ---
+  void                    *uiLib_ = nullptr;   // .so del UI: NUNCA dlclose (keepLibraryLoaded)
+  const LV2UI_Descriptor  *uiDesc_ = nullptr;
+  void                    *uiInst_ = nullptr;
+  const LV2UI_Idle_Interface *uiIdle_ = nullptr;
+  uint64_t                 uiWidget_ = 0;      // Window (XID) del hijo que devuelve la UI
+  uint64_t                 uiParent_ = 0;
+  uint32_t                 uiReqW_ = 0, uiReqH_ = 0;  // lo que pidio la UI (LV2UI_Resize)
+  std::vector<float>       uiLastSent_;        // ultimo valor enviado al UI por puerto ctl
+  std::vector<ParamEvent>  fromPlugin_;        // knobs que movio la UI (write_function)
+  std::string              uiUri_;
 };
 
 }  // namespace chirimbolo

@@ -42,6 +42,8 @@ $G -shared -fvisibility=hidden -I "$ROOT/src" \
 if pkg-config --exists lv2 2>/dev/null || [ -d /usr/include/lv2/core ]; then
   mkdir -p build/refcomp.lv2
   $G -shared -fvisibility=hidden -I /usr/include      refcomp_lv2.cpp -o build/refcomp.lv2/refcomp.so
+  # UI X11 (m9/fm7): .so aparte en el MISMO bundle, declarada con ui:binary en el manifest
+  $G -shared -fvisibility=hidden -I /usr/include      refcomp_lv2ui.cpp -lX11 -o build/refcomp.lv2/refcomp_ui.so
   cp -f manifest.ttl build/refcomp.lv2/manifest.ttl
   # sonda lilv: carga el bundle por su URI file:// y ejercita puertos/activate/run
   if pkg-config --exists lilv-0; then

@@ -96,6 +96,15 @@ endif()
 add_executable(vst2-gui-probe tests/vst2_gui_probe.cpp)
 target_link_libraries(vst2-gui-probe PRIVATE chirimbolo_core)
 
+# --- sonda UI LV2 (m9/fm7) --------------------------------------------------
+# UI X11 de un bundle .lv2: ui:parent con el XID, resize, write_function (float desnudo),
+# port_event y la propiedad DML_PORT_VALUE. Solo con lilv (igual que el backend).
+if(LILV_FOUND)
+  add_executable(lv2-gui-probe tests/lv2_gui_probe.cpp)
+  target_include_directories(lv2-gui-probe PRIVATE ${LILV_INCLUDE_DIRS})
+  target_link_libraries(lv2-gui-probe PRIVATE chirimbolo_core)
+endif()
+
 if(PkgConfig_FOUND)
   pkg_check_modules(GTK3 gtk+-3.0)
   if(GTK3_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/main_ui.cpp)

@@ -8,6 +8,17 @@
  columna «id nativo») y **fm3 (GUI VST3 por X11 funcionando)**: editor de TDR Nova 830×598 y de
 EQ Curve Analyzer 688×344 incrustados, y mover un knob del plugin mueve la curva medida en vivo.
 
+**fm5 CERRADO el 06-dic-2026 (sonda automática)**: el sujeto `refcomp.vst.so` ya trae editor X11
+(fHasEditor + opEdit*), y `./build/vst2-gui-probe` → **`VST2 GUI SONDA OK` (14/14)** sin tocar el
+escritorio: ventana padre NO mapeada + botones por XSendEvent (sin XTEST → no dispara el diálogo
+de «Escritorio remoto» de GNOME). Verifica: el editor crea su ventana HIJA del XID del host
+(460×196), `audioMasterSizeWindow` llega al host, arrastrar la barra mueve el knob y el
+`audioMasterAutomate` llega **con el valor en `opt`** (FIX: el host leía `value`, siempre 0, en
+contra del aeffect.h 2.4), y `effEditClose` limpia la ventana hija. tickPoll llama a `guiIdle()`
+cada 33 ms (effEditIdle: el host VST2 decente bombea ahí el editor). Queda pendiente SOLO la
+foto visual en la app (`./build/chirimbolo tests/refdsp/build/refcomp.vst.so` — pedir CU) y el
+VST2 de terceros (pide sudo: preguntar).
+
 **fm4 y fm6 cerrados el mismo día: `./tests/format_parity.sh` → `PARIDAD OK 64/64`**. Es la **verdad de campo de m9** (estilo `harness/level_parity.sh`): el mismo DSP
 (`tests/refdsp/refcomp_dsp.h`, header-only) envuelto en `refcomp.clap`, `refcomp.vst3`,
 `refcomp.vst.so` y **`refcomp.lv2`** (bundle con `manifest.ttl`, backend sobre lilv), con los
@@ -16,11 +27,10 @@ números esperados en `tests/golden.json`. Mismas lecturas en los cuatro:
 barrido −7,34 dB, THD −90,2 dB, EQ −0,03 dB. En la GUI también verificado: chip `LV2` y
 expulsar el LV2 no tumba la app (el `LilvWorld` se fuga a propósito, nunca `dlclose`).
 
-**Siguiente paso: cerrar fm5 (GUI VST2)** — el audio VST2 ya está cerrado; falta el editor
-X11 del sujeto (`effEditOpen` con nuestro XID + `audioMasterSizeWindow` + reparenteo) para
-ejercitar el reparenteo VST2 con algo propio. Después **fm7 (UI LV2**: `lv2ui_descriptor` +
-`ui:X11UI`, con la maquinaria de XEmbed que ya existe) y **fm8** (yabridge + cierre de m9:
-README, CHANGELOG v0.3.0, CI con `dyncrit-test` + `format_parity`).
+**Siguiente paso: fm7 (UI LV2**: `lv2ui_descriptor` + `ui:X11UI`, con la maquinaria de XEmbed
+que ya existe por fm3/fm5; patrón de prueba = sonda headless tipo `vst2-gui-probe`). Después
+**fm8** (yabridge + cierre de m9: README, CHANGELOG v0.3.0, CI con `dyncrit-test` +
+`format_parity` + `vst2-gui-probe`).
 
 **Ojo con los sujetos reales**: en este equipo NO hay ni un VST2 ni un LV2 de terceros
 (`/usr/lib/lv2` son solo los bundles de la especificación, sin `.so`; no hay `.vst.so`).
@@ -43,7 +53,8 @@ GUI verificada en pantalla (05-dic, captura): `./build/chirimbolo tests/refdsp/b
 → chip **LV2**, barra «DML refcomp [LV2] · 2 in / 2 out · lat 0 · 6 params», impulso plano a 0 dB
 con la marcha corrida, y «expulsar» sin crash (el `LilvWorld` se fuga, nunca `dlclose`).
 
-**Siguiente acción exacta**: cerrar **fm5 — GUI VST2** (editor X11 del sujeto). Añadir al sujeto
+**Siguiente acción exacta** *(→ hecha el 06-dic: fm5 cerrado con `vst2-gui-probe`; lo que sigue
+es fm7 — UI LV2)*: cerrar **fm5 — GUI VST2** (editor X11 del sujeto). Añadir al sujeto
 `tests/refdsp/refcomp_vst2.cpp` el editor (`opEditGetRect`/`opEditOpen` con el XID de GTK,
 `opEditIdle`, `opEditClose`) llamando a `audioMasterSizeWindow` para pedir tamaño, y comprobar
 con `./build/chirimbolo tests/refdsp/build/refcomp.vst.so` que el botón «mostrar GUI» incrusta el

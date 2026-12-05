@@ -9,10 +9,14 @@
 
 #include <lilv/lilv.h>
 #include <lv2/core/lv2.h>
+#include <lv2/ui/ui.h>
+
+#include <X11/Xlib.h>
 
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
@@ -268,6 +272,181 @@ void Lv2Plugin::queueParam(uint32_t id, double value) {
   ctl_[id] = (float)value;      // el puerto conectado es ESTE float: no hay copia por bloque
 }
 
+// El UI nos avisa con write_function: float DESNUDO (unidades del manifest) al puerto
+// `port_index` DEL PLUGIN. Lo verificamos contra los rangos del manifest y lo dejamos en el
+// float conectado (ctl_[k]) — el mismo camino que queueParam. Ademas lo publicamos como
+// evento del plugin (drainPluginEvents), como hacen los otros backends.
+void Lv2Plugin::uiWriteTramp(void *controller, uint32_t port_index,
+                             uint32_t buffer_size, uint32_t port_protocol, const void *buffer) {
+  auto *self = static_cast<Lv2Plugin *>(controller);
+  if (!self || !buffer || buffer_size < sizeof(float) || port_protocol != 0) return;
+  float v = *static_cast<const float *>(buffer);
+  for (size_t k = 0; k < self->ctlIn_.size(); ++k) {
+    if (self->ctlIn_[k] != port_index) continue;
+    float lo = self->mn_[port_index], hi = self->mx_[port_index];
+    if (std::isfinite(lo) && v < lo) v = lo;
+    if (std::isfinite(hi) && v > hi) v = hi;
+    self->ctl_[k] = v;
+    if (k < self->params_.size()) self->fromPlugin_.push_back({(uint32_t)k, (double)v});
+    return;
+  }
+}
+
+int Lv2Plugin::uiResizeTramp(void *handle, int w, int h) {
+  auto *self = static_cast<Lv2Plugin *>(handle);
+  if (!self || w <= 0 || h <= 0) return 1;
+  self->uiReqW_ = (uint32_t)w; self->uiReqH_ = (uint32_t)h;
+  if (getenv("CHIRIMBOLO_DEBUG"))
+    fprintf(stderr, "[lv2] ui_resize %dx%d\n", w, h);
+  return 0;
+}
+
+unsigned Lv2Plugin::uiSupportedFunc(const char * /*container*/, const char *ui_type) {
+  // solo admitimos X11UI; 2 = incrustacion nativa (calidad que devuelve lilv_ui_is_supported)
+  return (ui_type && !std::strcmp(ui_type, LV2_UI__X11UI)) ? 2u : 0u;
+}
+
+std::vector<ParamEvent> Lv2Plugin::drainPluginEvents() {
+  std::vector<ParamEvent> out; out.swap(fromPlugin_); return out;
+}
+
+// ---------------------------------------------------------------------------
+// GUI (fm7)
+// ---------------------------------------------------------------------------
+bool Lv2Plugin::guiSupportsX11(bool) const {
+  if (!pl_ || !world_) return false;
+  LilvUIs *uis = lilv_plugin_get_uis(pl_);
+  LilvNode *container = lilv_new_uri(world_, LV2_UI__X11UI);
+  bool ok = false;
+  // lilv 0.28: las colecciones se recorren con iterador (la misma trampa de fm6 con
+  // lilv_plugins_*: no hay get_by_index, lilv_uis_get pide LilvIter*, no un indice)
+  for (LilvIter *it = lilv_uis_begin(uis); !ok && !lilv_uis_is_end(uis, it);
+       it = lilv_uis_next(uis, it))
+    ok = lilv_ui_is_supported(lilv_uis_get(uis, it), &uiSupportedFunc, container, nullptr) != 0;
+  lilv_node_free(container);
+  lilv_uis_free(uis);
+  return ok;
+}
+
+bool Lv2Plugin::guiCreate(bool) {
+  if (!pl_ || !world_) return false;
+  if (uiDesc_) return true;                    // ya creado
+  LilvUIs *uis = lilv_plugin_get_uis(pl_);
+  LilvNode *container = lilv_new_uri(world_, LV2_UI__X11UI);
+  std::string bpath;
+  for (LilvIter *it = lilv_uis_begin(uis); !lilv_uis_is_end(uis, it); it = lilv_uis_next(uis, it)) {
+    const LilvUI *ui = lilv_uis_get(uis, it);
+    if (!lilv_ui_is_supported(ui, &uiSupportedFunc, container, nullptr)) continue;
+    // OJO: copiar URI y binario ANTES de lilv_uis_free — la coleccion es DUEÑA de los
+    // LilvUI y los libera (segfault en lilv_node_as_string pagado 06-dic con gdb).
+    uiUri_ = nodStr(lilv_ui_get_uri(ui));
+    const char *buri = lilv_node_as_uri(lilv_ui_get_binary_uri(ui));
+    bpath = buri ? buri : "";
+    if (bpath.rfind("file://", 0) == 0) bpath = bpath.substr(7);  // sin URL-decode: bundles sin espacios
+    break;
+  }
+  lilv_node_free(container);
+  lilv_uis_free(uis);
+  if (bpath.empty()) return false;
+
+  uiLib_ = dlopen(bpath.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!uiLib_) {
+    if (getenv("CHIRIMBOLO_DEBUG")) fprintf(stderr, "[lv2] ui dlopen %s: %s\n", bpath.c_str(), dlerror());
+    return false;
+  }
+  keepLibraryLoaded(uiLib_);                   // como el .so del plugin: nunca se descarga
+  auto fn = (LV2UI_DescriptorFunction)dlsym(uiLib_, "lv2ui_descriptor");
+  if (!fn) return false;
+  uiDesc_ = fn(0);
+  if (!uiDesc_ || !uiDesc_->instantiate) { uiDesc_ = nullptr; return false; }
+  if (getenv("CHIRIMBOLO_DEBUG"))
+    fprintf(stderr, "[lv2] UI %s <- %s\n", uiUri_.c_str(), bpath.c_str());
+  return true;
+}
+
+bool Lv2Plugin::guiAttachX11(uint64_t xid) {
+  if (!uiDesc_ || uiInst_) return false;
+  uiParent_ = xid;
+  // ui:parent: para ui:X11UI la data del feature es el Window EN SI (ui.meta.ttl: "for a
+  // ui:X11UI, the parent should be a Window"; el LV2UI_Widget no es puntero sino el ID).
+  LV2_Feature parentF{LV2_UI__parent, (void *)(uintptr_t)xid};
+  LV2UI_Resize resize{};
+  resize.handle = this;
+  resize.ui_resize = &uiResizeTramp;
+  LV2_Feature resizeF{LV2_UI__resize, &resize};
+  const LV2_Feature *feats[3] = {&parentF, &resizeF, nullptr};
+
+  LV2UI_Widget widget = nullptr;
+  std::string bundle = path_ + "/";
+  uiInst_ = uiDesc_->instantiate(uiDesc_, uri_.c_str(), bundle.c_str(),
+                                 &uiWriteTramp, this, &widget, feats);
+  if (!uiInst_) {
+    if (getenv("CHIRIMBOLO_DEBUG")) fprintf(stderr, "[lv2] ui instantiate fallo\n");
+    return false;
+  }
+  uiWidget_ = (uint64_t)(uintptr_t)widget;     // X11: el widget ES el Window
+  if (uiDesc_->extension_data)
+    uiIdle_ = static_cast<const LV2UI_Idle_Interface *>(uiDesc_->extension_data(LV2_UI__idleInterface));
+  if (uiWidget_) {
+    Display *d = XOpenDisplay(nullptr);
+    if (d) { XMapWindow(d, (Window)uiWidget_); XSync(d, False); XCloseDisplay(d); }
+  }
+  uiLastSent_.assign(ctlIn_.size(), NAN);      // NAN != cualquier float: la 1a pasada lo envia todo
+  return true;
+}
+
+bool Lv2Plugin::guiGetSize(uint32_t &w, uint32_t &h) const {
+  if (uiReqW_ && uiReqH_) { w = uiReqW_; h = uiReqH_; return true; }
+  if (uiWidget_) {                             // si la UI no pidio, miramos su ventana
+    Display *d = XOpenDisplay(nullptr);
+    if (d) {
+      XWindowAttributes wa{};
+      bool ok = XGetWindowAttributes(d, (Window)uiWidget_, &wa) != 0 && wa.width > 0 && wa.height > 0;
+      if (ok) { w = (uint32_t)wa.width; h = (uint32_t)wa.height; }
+      XCloseDisplay(d);
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+bool Lv2Plugin::guiShow() {
+  if (!uiWidget_) return false;
+  Display *d = XOpenDisplay(nullptr);
+  if (!d) return false;
+  XMapWindow(d, (Window)uiWidget_); XSync(d, False); XCloseDisplay(d);
+  return true;
+}
+
+bool Lv2Plugin::guiHide() {
+  if (!uiWidget_) return false;
+  Display *d = XOpenDisplay(nullptr);
+  if (!d) return false;
+  XUnmapWindow(d, (Window)uiWidget_); XSync(d, False); XCloseDisplay(d);
+  return true;
+}
+
+void Lv2Plugin::guiDestroy() {
+  if (uiInst_ && uiDesc_ && uiDesc_->cleanup) uiDesc_->cleanup(uiInst_);
+  uiInst_ = nullptr;
+  uiWidget_ = 0; uiIdle_ = nullptr;
+  uiReqW_ = uiReqH_ = 0; uiParent_ = 0;
+  // el .so del UI NO se dlclose: keepLibraryLoaded ya lo guardo en guiCreate
+}
+
+void Lv2Plugin::guiIdle() {
+  if (!uiInst_) return;
+  if (uiIdle_ && uiIdle_->idle) uiIdle_->idle(uiInst_);   // la UI bombea sus eventos X aqui
+  if (!uiDesc_ || !uiDesc_->port_event) return;
+  for (size_t k = 0; k < ctlIn_.size(); ++k) {            // plugin -> UI: floats que cambian
+    const float v = ctl_[k];
+    if (uiLastSent_[k] != v) {
+      uiLastSent_[k] = v;
+      uiDesc_->port_event(uiInst_, ctlIn_[k], sizeof(float), 0, &v);
+    }
+  }
+}
+
 std::string Lv2Plugin::paramText(uint32_t id, double v) {
   if (id >= params_.size()) return std::to_string(v);
   char buf[64];
@@ -278,6 +457,8 @@ std::string Lv2Plugin::paramText(uint32_t id, double v) {
 
 // ---------------------------------------------------------------------------
 void Lv2Plugin::unload() {
+  // la UI PRIMERO: su cleanup puede tocar puertos (write_function); despues ya no
+  guiDestroy();
   if (inst_) {
     if (active_) lilv_instance_deactivate(inst_);
     lilv_instance_free(inst_);
@@ -297,6 +478,8 @@ void Lv2Plugin::unload() {
   mn_.clear(); mx_.clear(); df_.clear(); sym_.clear();
   ctl_.clear(); meter_.clear(); params_.clear();
   inMem_.clear(); outMem_.clear(); portPtr_.clear();
+  fromPlugin_.clear(); uiLastSent_.clear(); uiUri_.clear();
+  uiDesc_ = nullptr;   // el .so del UI queda mapeado a proposito (keepLibraryLoaded)
   path_.clear(); uri_.clear(); name_.clear(); vendor_.clear();
   maxFrames_ = minFrames_ = latency_ = 0;
 }
