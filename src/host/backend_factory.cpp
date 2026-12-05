@@ -8,6 +8,9 @@
 #if CHIRIMBOLO_HAVE_VST3
 #include "host/vst3_plugin.h"
 #endif
+#if CHIRIMBOLO_HAVE_LV2
+#include "host/lv2_plugin.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -43,7 +46,15 @@ std::unique_ptr<PluginBackend> makeBackend(const std::string &path, std::string 
     return nullptr;
 #endif
   }
-  if (endsWith(low, ".lv2")) { err = "backend LV2 todavía no implementado"; return nullptr; }
+  // LV2: el sujeto es la CARPETA del bundle (manifest.ttl + .so), no un fichero
+  if (endsWith(low, ".lv2") || low.find(".lv2/") != std::string::npos) {
+#if CHIRIMBOLO_HAVE_LV2
+    return std::make_unique<Lv2Plugin>();
+#else
+    err = "backend LV2 no compilado: falta lilv (sudo pacman -S lilv) y volver a configurar CMake";
+    return nullptr;
+#endif
+  }
 
   // VST2 nativo de Linux: .so (típicamente *.vst.so) y, si alguien lo intenta, .dll
   if (endsWith(low, ".so") || endsWith(low, ".vst") || endsWith(low, ".dll"))

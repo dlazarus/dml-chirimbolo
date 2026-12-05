@@ -43,8 +43,7 @@
     {
       "id": "lv2",
       "ruta": "tests/refdsp/build/refcomp.lv2",
-      "unidades": "nativas",
-      "opcional": true
+      "unidades": "nativas"
     }
   ],
   "runs": [

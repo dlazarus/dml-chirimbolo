@@ -47,6 +47,20 @@ target_include_directories(chirimbolo_core PUBLIC ${X11_INCLUDE_DIR})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFTW3 REQUIRED fftw3f)
 
+# --- backend LV2 (m9/fm6) -------------------------------------------------
+# LV2 no se vendoriza: usa las cabeceras del sistema (paquete `lv2`) y lilv para leer el
+# manifest (el discovery de LV2 ES el manifest; no hay factory que enumerar). Si falta
+# lilv, el backend se apaga igual que el VST3 sin SDK.
+pkg_check_modules(LILV lilv-0)
+if(LILV_FOUND)
+  target_sources(chirimbolo_core PRIVATE src/host/lv2_plugin.cpp)
+  target_include_directories(chirimbolo_core PUBLIC ${LILV_INCLUDE_DIRS})
+  target_link_libraries(chirimbolo_core PUBLIC ${LILV_LIBRARIES})
+  target_compile_definitions(chirimbolo_core PUBLIC CHIRIMBOLO_HAVE_LV2=1)
+else()
+  message(STATUS "Sin lilv-0: backend LV2 DESACTIVADO (sudo pacman -S lilv)")
+endif()
+
 add_executable(chirimbolo-cli src/cli/main.cpp src/dsp/measurement.cpp src/dsp/dyncrit.cpp)
 target_include_directories(chirimbolo-cli PRIVATE ${FFTW3_INCLUDE_DIRS})
 target_link_libraries(chirimbolo-cli PRIVATE chirimbolo_core ${FFTW3_LIBRARIES})
