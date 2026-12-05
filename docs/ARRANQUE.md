@@ -27,7 +27,31 @@ README, CHANGELOG v0.3.0, CI con `dyncrit-test` + `format_parity`).
 Medir uno real pide instalar algo (`calf`, `artyfx`, `amsynth-lv2`… en `extra/`) y eso es `sudo`
 → **preguntar al usuario antes**. Criterios: `docs/PLAN.md` → «Plan vigente — m9 formatos».
 
-Pendiente suelto de fm3 (no bloquea fm4): **Chorus Pedal** (la «prueba fallida» del inventario) no
+## Cierre 05-dic-2026 — resultados literales (para reanudar sin dudas)
+
+```
+$ ./build.sh                              -> rc=0
+$ ./build/dyncrit-test                    -> TODO OK
+$ ./tests/format_parity.sh                -> PARIDAD OK 64/64  (formatos medidos: 4)
+$ ./tests/refdsp/build/lv2-smoke          -> == LV2 SONDA OK
+$ ./build/vst3-smoke ~/.vst3/"TDR Nova.vst3" -> RESULTADO: OK
+$ for m in eq sweep thd transfer dyn; do CHIRIMBOLO_MEASURE=$m \
+    ./build/chirimbolo-cli ~/mygits/dml-1073/build/dml1073.clap; done  -> 5x RESULTADO: OK
+```
+
+GUI verificada en pantalla (05-dic, captura): `./build/chirimbolo tests/refdsp/build/refcomp.lv2`
+→ chip **LV2**, barra «DML refcomp [LV2] · 2 in / 2 out · lat 0 · 6 params», impulso plano a 0 dB
+con la marcha corrida, y «expulsar» sin crash (el `LilvWorld` se fuga, nunca `dlclose`).
+
+**Siguiente acción exacta**: cerrar **fm5 — GUI VST2** (editor X11 del sujeto). Añadir al sujeto
+`tests/refdsp/refcomp_vst2.cpp` el editor (`opEditGetRect`/`opEditOpen` con el XID de GTK,
+`opEditIdle`, `opEditClose`) llamando a `audioMasterSizeWindow` para pedir tamaño, y comprobar
+con `./build/chirimbolo tests/refdsp/build/refcomp.vst.so` que el botón «mostrar GUI» incrusta el
+editor y que `resizeView` reencaja la ventana. Éxito = el editor aparece dentro de la ventana y
+la curva sigue midiéndose con la GUI abierta (lo que ya se logró con VST3 en fm3). Ojo: `dyn` con
+plugins reales inestables (TDR Nova) no entra en la batería; y si algo se cuelga, `timeout`.
+
+Pendiente suelto de fm3 (no bloquea nada): **Chorus Pedal** (la «prueba fallida» del inventario) no
 se ha diagnosticado aún con la GUI ya operativa.
 
 **No volver a meter `dlclose()` en los backends** (fm2): ver «Otro crash, ESTE nuestro» abajo.

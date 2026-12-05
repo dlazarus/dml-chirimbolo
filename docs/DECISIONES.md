@@ -75,3 +75,47 @@
   probablemente no arranca); haría falta `appimagetool` (no instalado — pedir
   permiso de descarga), empaquetar GUI+CLI y probar la incrustación x11 del
   plugin dentro del AppImage.
+
+## Decisiones de m9 (fm4 y fm6), 05-dic-2026
+
+- **Sujeto de paridad = un DSP propio envuelto en cada formato, escrito a mano** (05-dic).
+  Un solo cuerpo de audio (`tests/refdsp/refcomp_dsp.h`, header-only) con cuatro envoltorios
+  (`.clap`, `.vst3`, `.vst.so`, `.lv2`). Por qué: si las lecturas difieren entre formatos, el
+  bicho está en el envoltorio/host y el sujeto común lo aísla; con plugins de terceros no se
+  puede saber (cada uno hace otra cosa). Qué descarta: usar un plugin real como sujeto y
+  comparar formatos contra él. Coste asumido: hay que escribir el `GetPluginFactory` VST3 y el
+  `AEffect` VST2 a mano (~250 y ~130 líneas, sin `public.sdk` compilado).
+- **`tests/format_parity.sh` + `tests/golden.json` son la verdad de campo de m9** (05-dic).
+  Estilo `harness/level_parity.sh`: salida `PARIDAD OK n/total`, código de salida 0/1, y los
+  números esperados + tolerancias viven en un JSON (no en la prosa del PLAN, que se pudre).
+  Cada pasada lleva un `RESULTADO: OK` y una lectura numérica; hay checks con knobs 40/200 y
+  makeup −6 dB para que no valga acertar por el valor por defecto. Los rangos de conversión a
+  normalizado del script salen de la MISMA tabla que `refcomp_dsp.h` (fuente única).
+- **LV2: knobs como puertos `ControlPort` en unidades desnudas, no por átomos** (05-dic).
+  Un `ControlPort` del manifest lleva `lv2:minimum/maximum/default` y viaja el número tal cual
+  (ms, dB, ratio). Por qué: es lo mínimo que entiende cualquier host LV2 y ejercita el tercer
+  idioma de unidades del proyecto; la ruta de átomos (`LV2_Atom_Float` por un puerto de evento)
+  es lo que usan los plugins reales y queda para fm7/plugins de terceros. Qué descarta de
+  momento: eventos `atom` de entrada/salida y la interfaz `State` (el backend devuelve `false`
+  en `saveState/loadState`).
+- **El `LilvWorld` se FUGA: nunca `lilv_world_free()`** (05-dic). Extensión de la regla
+  «no `dlclose`» pagada en fm2 (SIGSEGV al expulsar TDR Nova con hebras propias): lilv cierra
+  con `dlclose` las librerías que abrió al instanciar, y eso es el mismo crash con otro nombre.
+  El mundo se guarda con `keepLibraryLoaded((void*)world)`, igual que los handles de los `.so`.
+  Coste: ~un mundo por plugin cargado/expulsado, muere con el proceso. Verificado: expulsar el
+  LV2 en la GUI no peta.
+- **Regla para TODOS los backends: `reset()` no toca los parámetros** (05-dic). El motor llama
+  a `reset()` en plena medición (medido: `measurement.cpp` líneas ~533 y ~742); si un backend
+  entiende `reset()` como «volver a los valores por defecto» (el `activate()` de LV2 invita a
+  ese malentendido) se borra el knob que el host acaba de encolar: en la paridad, el `dyn40`
+  del LV2 leía 21/103 ms (defaults) en vez de 41/203. `reset()` = estado interno del plugin.
+- **LV2: los puertos que no son audio ni control se dejan SIN conectar** (05-dic). Conectarles
+  un buffer inventado (átomos, MIDI, event) es peor que no conectar: el plugin esperaría una
+  estructura (`LV2_Atom_Sequence`) y leería basura. Consecuencia honesta: un LV2 que necesite
+  átomos para recibir sus knobs no sonará aquí hasta fm7; lo dirá la prueba, no se simula.
+- **Sujetos reales de terceros (VST2 y LV2): aparcados hasta que el usuario autorice `sudo`**
+  (05-dic, verificado). En este equipo no hay NI UN `.vst.so` ni un LV2 real: `/usr/lib/lv2`
+  son 25 bundles de la especificación, ninguno con `.so`; `~/.lv2` no existe. Los candidatos de
+  `extra/` (`calf`, `artyfx`, `amsynth-lv2`, `blop.lv2`) se instalan con pacman → se pide permiso
+  explícito (regla del proyecto). Mientras tanto el criterio «plugin real medido de punta a
+  punta» queda cubierto solo para CLAP (dml1073) y VST3 (TDR Nova y 5 más).

@@ -704,8 +704,12 @@ top-level que en VST2).
 
 - [ ] **m9 fase 2 — FORMATOS (🔴 PRIORIDAD 1, abierta 02-dic)** — desglosado arriba en
   **«Plan vigente — m9 formatos»** con sub-hitos fm0…fm8 y criterios de aceptación.
-  Backend VST3, DSP de referencia multi-formato + `format_parity.sh`, VST2 de referencia,
-  LV2 (lilv), GUI LV2 opcional, yabridge como bonus.
+  **Hechos (05-dic): fm0, fm1, fm2, fm3, fm4 y fm6** → `./tests/format_parity.sh` cierra la
+  mesa: **`PARIDAD OK 64/64` con CLAP + VST3 + VST2 + LV2** (mismo DSP, tres sistemas de
+  unidades). **Quedan**: fm5 (solo la GUI VST2: el audio ya entra en la paridad), fm7 (UI LV2
+  por `lv2ui_descriptor`), fm8 (yabridge + cierre: README, METODOLOGIA/DECISIONES, CHANGELOG
+  v0.3.0, CI con `dyncrit-test` + `format_parity`) y el criterio «plugin real de terceros» para
+  VST2/LV2, que pide instalar algo (`calf`, `artyfx`…) → **decisión del usuario**.
 - [ ] **m11 fase 2 (secundaria)** — null-test A/B, espectrograma 2D, CPU, panel de params
   nativo, curva de gain reduction, exportar CSV (ver `ideas-futuras.md`).
 
