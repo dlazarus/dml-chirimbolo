@@ -67,7 +67,10 @@ if [ -n "$LOADERS_SRC" ]; then
   mkdir -p "$DEST"
   cp -L "$LOADERS_SRC"/*.so "$DEST/"; chmod u+w "$DEST"/*.so
   bundle "$DEST"/*.so
-  gdk-pixbuf-query-loaders "$DEST"/*.so > "${DEST%/*}/loaders.cache"
+  # En Ubuntu el binario NO está en PATH: vive en /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/
+  QUERY=$(find /usr/lib -maxdepth 4 -name 'gdk-pixbuf-query-loaders' -type f | head -1)
+  [ -n "$QUERY" ] || { echo "ERROR: no encuentro gdk-pixbuf-query-loaders"; exit 1; }
+  "$QUERY" "$DEST"/*.so > "${DEST%/*}/loaders.cache"
 fi
 
 # GSettings: esquemas de GTK (el selector de ficheros los necesita)
