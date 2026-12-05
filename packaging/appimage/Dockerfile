@@ -7,6 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates git cmake make g++ gcc pkg-config \
       libgtk-3-dev libfftw3-dev liblilv-dev libx11-dev libglib2.0-bin \
+      librsvg2-2 \
       patchelf squashfs-tools file wget \
     && rm -rf /var/lib/apt/lists/*
 
