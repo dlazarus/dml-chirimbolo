@@ -1,0 +1,56 @@
+@prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
+@prefix rdfs: <http://www.w3.org/2000/11/rdf-schema#> .
+@prefix doap: <http://usefulinc.com/ns/doap#> .
+
+# manifest.ttl del sujeto de referencia (m9/fm6). Sin este fichero lilv NO ve el bundle:
+# en LV2 no hay factory que enumerar, el manifest ES el discovery. Los valores de
+# lv2:minimum/maximum/default son los de tests/refdsp/refcomp_dsp.h (mismos knobs).
+
+<http://dml.labs/plugins/refcomp>
+    a lv2:Plugin , lv2:DynamicsPlugin ;
+    doap:name "DML refcomp" ;
+    doap:license <http://opensource.org/licenses/GPL-3.0> ;
+    rdfs:comment "Compresor de referencia con tau conocida (peak-hold + polo)" ;
+    lv2:binary <refcomp.so> ;
+    lv2:optionalFeature lv2:hardRTCapable ;
+    lv2:port [
+        a lv2:AudioPort , lv2:InputPort ;
+        lv2:index 0 ; lv2:symbol "in_l" ; lv2:name "In L"
+    ] , [
+        a lv2:AudioPort , lv2:InputPort ;
+        lv2:index 1 ; lv2:symbol "in_r" ; lv2:name "In R"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ;
+        lv2:index 2 ; lv2:symbol "out_l" ; lv2:name "Out L"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ;
+        lv2:index 3 ; lv2:symbol "out_r" ; lv2:name "Out R"
+    ] , [
+        a lv2:ControlPort , lv2:InputPort ;
+        lv2:index 4 ; lv2:symbol "threshold" ; lv2:name "Threshold" ;
+        lv2:minimum -80.0 ; lv2:maximum 0.0 ; lv2:default -10.0
+    ] , [
+        a lv2:ControlPort , lv2:InputPort ;
+        lv2:index 5 ; lv2:symbol "ratio" ; lv2:name "Ratio" ;
+        lv2:minimum 1.0 ; lv2:maximum 20.0 ; lv2:default 4.0
+    ] , [
+        a lv2:ControlPort , lv2:InputPort ;
+        lv2:index 6 ; lv2:symbol "attack" ; lv2:name "Attack" ;
+        lv2:minimum 0.2 ; lv2:maximum 500.0 ; lv2:default 20.0
+    ] , [
+        a lv2:ControlPort , lv2:InputPort ;
+        lv2:index 7 ; lv2:symbol "release" ; lv2:name "Release" ;
+        lv2:minimum 1.0 ; lv2:maximum 2000.0 ; lv2:default 100.0
+    ] , [
+        a lv2:ControlPort , lv2:InputPort ;
+        lv2:index 8 ; lv2:symbol "domain" ; lv2:name "Domain" ;
+        lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.0
+    ] , [
+        a lv2:ControlPort , lv2:InputPort ;
+        lv2:index 9 ; lv2:symbol "makeup" ; lv2:name "Makeup" ;
+        lv2:minimum -24.0 ; lv2:maximum 24.0 ; lv2:default 0.0
+    ] , [
+        a lv2:ControlPort , lv2:OutputPort ;
+        lv2:index 10 ; lv2:symbol "gain_db" ; lv2:name "Gain (dB)" ;
+        lv2:minimum -100.0 ; lv2:maximum 24.0 ; lv2:default 0.0
+    ] .

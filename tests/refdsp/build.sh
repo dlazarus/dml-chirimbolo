@@ -5,6 +5,8 @@
 #   ./tests/refdsp/build.sh   ->  build/refcomp.clap
 #                               build/refcomp.vst3/Contents/x86_64-linux/refcomp.so
 #                               build/refcomp.vst.so        (VST2, fm5)
+#                               build/refcomp.lv2/          (LV2, fm6: manifest.ttl + refcomp.so)
+#                               build/lv2-smoke             (sonda lilv, no entra en paridad)
 #
 # Necesita: g++ + las cabeceras CLAP y VST3 que baja ./build.sh (third_party/).
 set -euo pipefail
@@ -35,6 +37,21 @@ $G -shared -fvisibility=hidden \
 $G -shared -fvisibility=hidden -I "$ROOT/src" \
    refcomp_vst2.cpp -o build/refcomp.vst.so
 
-echo "OK -> tests/refdsp/build/refcomp.clap"
-echo "OK -> tests/refdsp/build/refcomp.vst3 (Contents/x86_64-linux/refcomp.so)"
-echo "OK -> tests/refdsp/build/refcomp.vst.so (VST2)";
+# --- LV2: un BUNDLE (carpeta *.lv2) con manifest.ttl + el .so. Sin manifest, lilv no lo ve. ---
+if pkg-config --exists lv2 2>/dev/null || [ -d /usr/include/lv2/core ]; then
+  mkdir -p build/refcomp.lv2
+  $G -shared -fvisibility=hidden -I /usr/include      refcomp_lv2.cpp -o build/refcomp.lv2/refcomp.so
+  cp -f manifest.ttl build/refcomp.lv2/manifest.ttl
+  # sonda lilv: carga el bundle por su URI file:// y ejercita puertos/activate/run
+  if pkg-config --exists lilv-0; then
+    $G lv2_smoke.cpp $(pkg-config --cflags --libs lilv-0) -o build/lv2-smoke
+    echo "OK -> tests/refdsp/build/refcomp.lv2 + lv2-smoke (lilv $(pkg-config --modversion lilv-0))"
+  else
+    echo "AVISO: lilv-0 no esta (sudo pacman -S lilv): se omite lv2-smoke" >&2
+  fi
+else
+  echo "AVISO: faltan cabeceras LV2 (/usr/include/lv2): se omite el sujeto LV2" >&2
+fi
+
+echo "OK -> tests/refdsp/build/: refcomp.clap, refcomp.vst3/ (bundle), refcomp.vst.so (VST2),"
+echo "   refcomp.lv2/ (LV2: manifest.ttl + refcomp.so) y lv2-smoke (sonda lilv)"
